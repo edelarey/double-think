@@ -35,6 +35,7 @@ videosRouter.post('/process-video', upload.single('video'), limitConcurrent(1, a
     }
 
     const analysisId = `${analysisIdPrefix}_${timestamp}`;
+    const reversalMode = req.body.reversalMode === 'full' ? 'full' : 'chunk';
     const maxChunkDuration = parseFloat(req.body.maxChunkDuration) || 2.0;
 
     const originalVideoFileName = `original_${timestamp}${ext}`;
@@ -57,10 +58,24 @@ videosRouter.post('/process-video', upload.single('video'), limitConcurrent(1, a
     });
     created.push(extractedAudioPath);
 
-    if (jobId) emitJob(jobId, { stage: 'reverse', progress: 0.32, message: `Reversing in ${maxChunkDuration}s chunks...` });
-    const processedSegments = await processAudio(extractedAudioPath, reversedAudioPath, maxChunkDuration, ({ ratio }) => {
-      if (jobId) emitJob(jobId, { progress: 0.32 + 0.28 * (ratio || 0), stage: 'reverse' });
-    });
+    if (jobId) {
+      emitJob(jobId, {
+        stage: 'reverse',
+        progress: 0.32,
+        message: reversalMode === 'full'
+          ? 'Reversing the entire audio track...'
+          : `Reversing in ${maxChunkDuration}s chunks...`,
+      });
+    }
+    const processedSegments = await processAudio(
+      extractedAudioPath,
+      reversedAudioPath,
+      maxChunkDuration,
+      ({ ratio }) => {
+        if (jobId) emitJob(jobId, { progress: 0.32 + 0.28 * (ratio || 0), stage: 'reverse' });
+      },
+      { mode: reversalMode }
+    );
     created.push(reversedAudioPath);
 
     if (jobId) emitJob(jobId, { stage: 'mux', progress: 0.62, message: 'Muxing reversed audio onto video...' });
@@ -75,6 +90,7 @@ videosRouter.post('/process-video', upload.single('video'), limitConcurrent(1, a
     const analysisData = {
       analysisId,
       name: videoName,
+      reversalMode,
       maxChunkDuration,
       originalVideoPath,
       reversedVideoPath,
@@ -97,6 +113,7 @@ videosRouter.post('/process-video', upload.single('video'), limitConcurrent(1, a
     const payload = {
       analysisId,
       name: videoName,
+      reversalMode,
       maxChunkDuration,
       originalVideoUrl: analysisData.originalVideoUrl,
       reversedVideoUrl: analysisData.reversedVideoUrl,

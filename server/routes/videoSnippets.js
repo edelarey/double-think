@@ -23,7 +23,10 @@ export const videoSnippetsRouter = Router();
 
 videoSnippetsRouter.post('/extract-video-snippet', async (req, res) => {
   try {
-    const { analysisId, start, end, playbackSpeed, annotation, name, includeVideo, forwardStart, forwardEnd } = req.body;
+    const {
+      analysisId, start, end, playbackSpeed, annotation, name, includeVideo, forwardStart, forwardEnd,
+      forwardText, reverseText, category, checkpoints,
+    } = req.body;
     if (!analysisId || start === undefined || end === undefined) {
       return res.status(400).json({ error: 'Missing required fields: analysisId, start, end' });
     }
@@ -83,6 +86,10 @@ videoSnippetsRouter.post('/extract-video-snippet', async (req, res) => {
         forwardDuration: fDuration,
         playbackSpeed: parseFloat(playbackSpeed) || 1,
         annotation: annotation || '',
+        forwardText: forwardText || '',
+        reverseText: reverseText || '',
+        category: category || 'unclassified',
+        checkpoints: Array.isArray(checkpoints) ? checkpoints : [],
         maxChunkDuration,
         createdAt: new Date().toISOString(),
       };
@@ -123,6 +130,10 @@ videoSnippetsRouter.post('/extract-video-snippet', async (req, res) => {
         forwardDuration: fDuration,
         playbackSpeed: parseFloat(playbackSpeed) || 1,
         annotation: annotation || '',
+        forwardText: forwardText || '',
+        reverseText: reverseText || '',
+        category: category || 'unclassified',
+        checkpoints: Array.isArray(checkpoints) ? checkpoints : [],
         maxChunkDuration,
         createdAt: new Date().toISOString(),
       };
@@ -141,7 +152,7 @@ videoSnippetsRouter.post('/extract-video-snippet', async (req, res) => {
 videoSnippetsRouter.put('/video-snippets/:snippetId', async (req, res) => {
   try {
     const { snippetId } = req.params;
-    const { analysisId, annotation, name } = req.body;
+    const { analysisId, annotation, name, forwardText, reverseText, category, checkpoints } = req.body;
     if (!analysisId) {
       return res.status(400).json({ error: 'Missing analysisId' });
     }
@@ -158,6 +169,10 @@ videoSnippetsRouter.put('/video-snippets/:snippetId', async (req, res) => {
     }
     if (name !== undefined) analysisData.snippets[snippetIndex].name = name;
     if (annotation !== undefined) analysisData.snippets[snippetIndex].annotation = annotation;
+    if (forwardText !== undefined) analysisData.snippets[snippetIndex].forwardText = forwardText;
+    if (reverseText !== undefined) analysisData.snippets[snippetIndex].reverseText = reverseText;
+    if (category !== undefined) analysisData.snippets[snippetIndex].category = category;
+    if (checkpoints !== undefined) analysisData.snippets[snippetIndex].checkpoints = checkpoints;
     await fs.writeFile(analysisPath, JSON.stringify(analysisData, null, 2));
     res.json(analysisData.snippets[snippetIndex]);
   } catch (error) {

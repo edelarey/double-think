@@ -6,9 +6,12 @@
           <h2 class="card-title text-center text-primary mb-4">About Double Think</h2>
 
           <div class="alert alert-info">
-            <h5 class="alert-heading"><i class="bi bi-info-circle-fill me-2"></i>What is Reverse Speech?</h5>
-            <p class="mb-0">
-              Reverse Speech is a theory proposed by David John Oates, suggesting that human speech contains hidden backward messages that can communicate unconscious thoughts, truths, or intentions. Double Think is a tool designed to help you analyze audio and video recordings to discover these potential reversals.
+            <h5 class="alert-heading">What is Reverse Speech?</h5>
+            <p>
+              Reverse Speech is David John Oates' claim that ordinary speech also carries a backward message from the unconscious. Double Think is an analysis workstation for that practice: you reverse audio, listen slowly, and document what you hear.
+            </p>
+            <p class="mb-0 small">
+              Linguists treat the theory as unproven. People often hear primed phrases in reversed noise (pareidolia). The tools below follow Oates' own listening protocol so you can test findings instead of suggesting them first.
             </p>
           </div>
 
@@ -76,14 +79,13 @@
               >
                 <div class="accordion-body">
                   <ol>
-                    <li>Go to the <strong>Video Analysis</strong> tab.</li>
-                    <li>Click <strong>Upload Video</strong> and select an MP4 file.</li>
-                    <li>Adjust the <strong>Reversal Chunk Size</strong> slider if needed (0.1s - 5.0s).</li>
-                    <li>Wait for the server to process the video. You will see two players: <strong>Original</strong> and <strong>Reversed</strong>.</li>
-                    <li>Use the **Sync Toggle** to play them together or separately.</li>
-                    <li>If you hear something interesting, drag on either the Forward (Green) or Reverse (Red) waveform to select a region.</li>
-                    <li>Click <strong>Save Snippet</strong> to store the finding.</li>
-                    <li>Use the **Export Buttons** to download an "Expert Package" (Forward + 3 Reverse speeds) or simple stitched clips.</li>
+                    <li>Go to the <strong>Video Analysis</strong> tab and upload a file.</li>
+                    <li>Choose <strong>Chunk reverse</strong> to keep lip-sync, or <strong>Full reverse</strong> for classic backmasking (the reverse player runs the soundtrack backwards).</li>
+                    <li>Listen at <strong>0.85x</strong> or <strong>0.7x</strong> — those are the speeds reverse-speech analysts actually use.</li>
+                    <li>Use <strong>10s listen protocol</strong>: play ten seconds forward, then the same ten seconds reversed, without deciding in advance what you should hear.</li>
+                    <li>If a phrase still stands out after a few passes, drag the waveforms to mark it and click <strong>Forward then reverse</strong> to A/B it.</li>
+                    <li>Save a snippet with the forward transcript, reverse transcript, category, and the seven checkpoints. Validity is derived from how many checkpoints pass.</li>
+                    <li>Export an expert package if you want the clip at several reverse speeds.</li>
                   </ol>
                 </div>
               </div>

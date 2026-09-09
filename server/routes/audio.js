@@ -33,6 +33,7 @@ audioRouter.post('/analyze', upload.single('audio'), limitConcurrent(1, async (r
     const timestamp = Date.now();
     const analysisId = timestamp;
     const maxChunkDuration = parseFloat(req.body.maxChunkDuration) || 2.0;
+    const reversalMode = req.body.reversalMode === 'full' ? 'full' : 'chunk';
     const extractedFileName = `extracted_${timestamp}.wav`;
     const reversedFileName = `reversed_${timestamp}.wav`;
     const extractedPath = path.join(reversedDir, extractedFileName);
@@ -44,10 +45,24 @@ audioRouter.post('/analyze', upload.single('audio'), limitConcurrent(1, async (r
     });
     created.push(extractedPath);
 
-    if (jobId) emitJob(jobId, { stage: 'reverse', progress: 0.3, message: `Reversing in ${maxChunkDuration}s chunks...` });
-    const processedSegments = await processAudio(extractedPath, reversedPath, maxChunkDuration, ({ ratio }) => {
-      if (jobId) emitJob(jobId, { progress: 0.3 + 0.4 * (ratio || 0), stage: 'reverse' });
-    });
+    if (jobId) {
+      emitJob(jobId, {
+        stage: 'reverse',
+        progress: 0.3,
+        message: reversalMode === 'full'
+          ? 'Reversing the entire file...'
+          : `Reversing in ${maxChunkDuration}s chunks...`,
+      });
+    }
+    const processedSegments = await processAudio(
+      extractedPath,
+      reversedPath,
+      maxChunkDuration,
+      ({ ratio }) => {
+        if (jobId) emitJob(jobId, { progress: 0.3 + 0.4 * (ratio || 0), stage: 'reverse' });
+      },
+      { mode: reversalMode }
+    );
     created.push(reversedPath);
 
     if (jobId) emitJob(jobId, { stage: 'features', progress: 0.75, message: 'Extracting features...' });
@@ -65,6 +80,7 @@ audioRouter.post('/analyze', upload.single('audio'), limitConcurrent(1, async (r
       reversedAudioUrl: `/outputs/reversed/${reversedFileName}`,
       originalAudioUrl: `/outputs/reversed/${extractedFileName}`,
       duration: features.duration,
+      reversalMode,
       maxChunkDuration,
       processedSegments,
       normalizedEnergyValues: features.normalizedEnergyValues,
@@ -91,6 +107,7 @@ audioRouter.post('/analyze', upload.single('audio'), limitConcurrent(1, async (r
       detectedSegments: [],
       duration: features.duration,
       sampleRate: features.sampleRate,
+      reversalMode,
       maxChunkDuration,
       processedSegments,
     });

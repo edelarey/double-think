@@ -24,10 +24,27 @@
               </select>
             </div>
 
-            <label class="form-label" title="Determines the maximum length of reversed audio segments. Smaller values preserve word order better.">
+            <div class="mb-3">
+              <label class="form-label">Reversal mode</label>
+              <div class="form-check">
+                <input class="form-check-input" type="radio" id="mode-chunk" value="chunk" v-model="reversalMode" />
+                <label class="form-check-label" for="mode-chunk">
+                  Chunk reverse (lip-sync) — reverse short windows so the video still plays forward
+                </label>
+              </div>
+              <div class="form-check">
+                <input class="form-check-input" type="radio" id="mode-full" value="full" v-model="reversalMode" />
+                <label class="form-check-label" for="mode-full">
+                  Full reverse (classic) — play the whole soundtrack backwards, Oates / backmasking style
+                </label>
+              </div>
+            </div>
+
+            <label v-if="reversalMode === 'chunk'" class="form-label" title="Determines the maximum length of reversed audio segments. Smaller values preserve word order better.">
               Reversal Chunk Size: {{ reversalChunkSize }}s
             </label>
             <input
+              v-if="reversalMode === 'chunk'"
               type="range"
               class="form-range"
               min="0.1"
@@ -35,10 +52,13 @@
               step="0.1"
               v-model.number="reversalChunkSize"
             />
-            <div class="d-flex justify-content-between small text-muted">
+            <div v-if="reversalMode === 'chunk'" class="d-flex justify-content-between small text-muted">
               <span>0.1s (More Granular)</span>
               <span>5.0s (Longer Phrases)</span>
             </div>
+            <p v-else class="small text-muted mb-0">
+              Full reverse inverts time on the reverse player (t maps to duration − t) so you can still watch the original picture.
+            </p>
           </div>
 
           <button class="btn btn-primary" :disabled="!selectedFile" @click="processVideo">
@@ -95,7 +115,10 @@
           
           <!-- Analysis Metadata Display -->
           <div class="text-muted small">
-            <span class="me-3" v-if="analysisData.maxChunkDuration">
+            <span class="me-3" v-if="analysisData.reversalMode">
+              <strong>Mode:</strong> {{ analysisData.reversalMode === 'full' ? 'Full reverse' : 'Chunk reverse' }}
+            </span>
+            <span class="me-3" v-if="analysisData.maxChunkDuration && analysisData.reversalMode !== 'full'">
               <strong>Chunk Size:</strong> {{ analysisData.maxChunkDuration }}s
             </span>
             <span class="me-3" v-if="analysisData.duration">
@@ -193,15 +216,17 @@
               <div class="d-flex align-items-center gap-2">
                 <label class="form-label mb-0 small">Speed:</label>
                 <select v-model.number="playbackSpeed" class="form-select form-select-sm speed-select" @change="setSpeed(playbackSpeed)">
-                  <option :value="0.25">0.25x</option>
-                  <option :value="0.5">0.5x</option>
-                  <option :value="0.75">0.75x</option>
-                  <option :value="1">1x</option>
-                  <option :value="1.5">1.5x</option>
-                  <option :value="2">2x</option>
+                  <option v-for="s in PLAYBACK_SPEEDS" :key="s" :value="s">{{ s }}x</option>
                 </select>
               </div>
               
+              <div class="form-check mb-0">
+                <input class="form-check-input" type="checkbox" id="speech-focus" v-model="speechFocus" />
+                <label class="form-check-label small" for="speech-focus" title="Band-limit reversed audio to the speech range (120 Hz–6 kHz)">
+                  Voice focus
+                </label>
+              </div>
+
                <!-- Volume Control -->
               <div class="d-flex align-items-center gap-2">
                 <label class="form-label mb-0 small">Rev Vol:</label>
@@ -317,7 +342,10 @@
                 <span v-else-if="forwardRegion" class="text-success ms-2">Forward Selection Active</span>
                 <span v-else-if="reverseRegion" class="text-danger ms-2">Reverse Selection Active</span>
              </div>
-             <div class="d-flex gap-2">
+             <div class="d-flex gap-2 flex-wrap">
+                <button class="btn btn-outline-primary" @click="playComparePair" title="Play the forward selection, then the reverse selection">
+                  ▶ Forward then reverse
+                </button>
                 <button class="btn btn-success fw-bold" @click="showSaveSnippetModal = true">
                   💾 Save Snippet
                 </button>
@@ -329,9 +357,12 @@
         </div>
         
         <!-- Add Marker Button -->
-        <div class="mb-3">
+        <div class="mb-3 d-flex gap-2 flex-wrap">
           <button class="btn btn-outline-info" @click="addMarkerAtCurrentTime">
             📍 Add Marker at {{ formatTime(currentTime) }}
+          </button>
+          <button class="btn btn-outline-secondary" @click="runTenSecondProtocol" title="Oates beginner protocol: listen 10s forward, then the same 10s reversed">
+            10s listen protocol
           </button>
         </div>
         
@@ -397,12 +428,7 @@
                             class="form-select form-select-sm speed-select-mini"
                             @change="updateSnippetSpeed(snippet.id, 'reversed', parseFloat($event.target.value))"
                           >
-                            <option :value="0.25">0.25x</option>
-                            <option :value="0.5">0.5x</option>
-                            <option :value="0.75">0.75x</option>
-                            <option :value="1">1x</option>
-                            <option :value="1.5">1.5x</option>
-                            <option :value="2">2x</option>
+                            <option v-for="s in PLAYBACK_SPEEDS" :key="s" :value="s">{{ s }}x</option>
                           </select>
                         </div>
                         <video
@@ -420,12 +446,7 @@
                             class="form-select form-select-sm speed-select-mini"
                             @change="updateSnippetSpeed(snippet.id, 'forward', parseFloat($event.target.value))"
                           >
-                            <option :value="0.25">0.25x</option>
-                            <option :value="0.5">0.5x</option>
-                            <option :value="0.75">0.75x</option>
-                            <option :value="1">1x</option>
-                            <option :value="1.5">1.5x</option>
-                            <option :value="2">2x</option>
+                            <option v-for="s in PLAYBACK_SPEEDS" :key="s" :value="s">{{ s }}x</option>
                           </select>
                         </div>
                         <video
@@ -448,12 +469,7 @@
                           class="form-select form-select-sm speed-select-mini"
                           @change="updateSnippetSpeed(snippet.id, 'reversed', parseFloat($event.target.value))"
                         >
-                          <option :value="0.25">0.25x</option>
-                          <option :value="0.5">0.5x</option>
-                          <option :value="0.75">0.75x</option>
-                          <option :value="1">1x</option>
-                          <option :value="1.5">1.5x</option>
-                          <option :value="2">2x</option>
+                          <option v-for="s in PLAYBACK_SPEEDS" :key="s" :value="s">{{ s }}x</option>
                         </select>
                       </div>
                       <audio
@@ -471,12 +487,7 @@
                           class="form-select form-select-sm speed-select-mini"
                           @change="updateSnippetSpeed(snippet.id, 'forward', parseFloat($event.target.value))"
                         >
-                          <option :value="0.25">0.25x</option>
-                          <option :value="0.5">0.5x</option>
-                          <option :value="0.75">0.75x</option>
-                          <option :value="1">1x</option>
-                          <option :value="1.5">1.5x</option>
-                          <option :value="2">2x</option>
+                          <option v-for="s in PLAYBACK_SPEEDS" :key="s" :value="s">{{ s }}x</option>
                         </select>
                       </div>
                       <audio
@@ -499,6 +510,14 @@
                   </div>
 
                   <!-- Annotation -->
+                  <div class="mb-2 small" v-if="snippet.forwardText || snippet.reverseText || snippet.category">
+                    <div v-if="snippet.forwardText"><strong>Forward:</strong> {{ snippet.forwardText }}</div>
+                    <div v-if="snippet.reverseText"><strong>Reverse:</strong> {{ snippet.reverseText }}</div>
+                    <div v-if="snippet.category && snippet.category !== 'unclassified'">
+                      <span class="badge bg-light text-dark border">{{ snippet.category }}</span>
+                      <span v-if="snippet.checkpoints?.length" class="badge bg-secondary ms-1">VF {{ validityFromCheckpoints(snippet.checkpoints) }}</span>
+                    </div>
+                  </div>
                   <div class="mb-2">
                     <div v-if="!snippet._editing" class="annotation-box p-2 bg-light rounded">
                       <p v-if="snippet.annotation" class="mb-0 small">📝 {{ snippet.annotation }}</p>
@@ -595,8 +614,35 @@
           </div>
           
           <div class="mb-3">
-            <label class="form-label">Annotation (optional)</label>
-            <input v-model="snippetAnnotation" class="form-control" placeholder="What do you hear in this segment?" />
+            <label class="form-label">Forward speech (what was said)</label>
+            <input v-model="snippetForwardText" class="form-control" placeholder="Transcribe the forward clip..." />
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Reverse speech (what you hear)</label>
+            <input v-model="snippetReverseText" class="form-control" placeholder="Transcribe the reversed clip without prompting yourself first..." />
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Category</label>
+            <select v-model="snippetCategory" class="form-select">
+              <option v-for="cat in REVERSAL_CATEGORIES" :key="cat.id" :value="cat.id">{{ cat.label }}</option>
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label d-block">Checkpoints ({{ snippetCheckpoints.length }}/7, validity {{ validityFromCheckpoints(snippetCheckpoints) }})</label>
+            <div v-for="cp in REVERSAL_CHECKPOINTS" :key="cp.id" class="form-check">
+              <input
+                class="form-check-input"
+                type="checkbox"
+                :id="'cp-' + cp.id"
+                :value="cp.id"
+                v-model="snippetCheckpoints"
+              />
+              <label class="form-check-label small" :for="'cp-' + cp.id">{{ cp.label }}</label>
+            </div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Notes (optional)</label>
+            <input v-model="snippetAnnotation" class="form-control" placeholder="Anything else about this finding..." />
           </div>
           
           <div class="mb-3">
@@ -654,6 +700,7 @@ import WaveSurfer from 'wavesurfer.js';
 import RegionsPlugin from 'wavesurfer.js/plugins/regions';
 import { useVideoSync, useMarkers, useVolumeBoost, useJobProgress } from '../composables';
 import { api } from '../api';
+import { PLAYBACK_SPEEDS, REVERSAL_CATEGORIES, REVERSAL_CHECKPOINTS, validityFromCheckpoints } from '../constants';
 
 const route = useRoute();
 
@@ -667,6 +714,7 @@ const forwardWaveformContainer = ref(null);
 const selectedFile = ref(null);
 const videoName = ref('');
 const reversalChunkSize = ref(2.0);
+const reversalMode = ref('chunk');
 const maxFileSize = ref(200); // Default 200MB
 const sizeOptions = computed(() => {
   const options = [];
@@ -699,6 +747,10 @@ const snippets = ref([]);
 const showSaveSnippetModal = ref(false);
 const snippetName = ref('');
 const snippetAnnotation = ref('');
+const snippetForwardText = ref('');
+const snippetReverseText = ref('');
+const snippetCategory = ref('unclassified');
+const snippetCheckpoints = ref([]);
 const isSavingSnippet = ref(false);
 const includeVideoInSnippet = ref(false);
 const snippetSpeeds = ref({}); // { snippetId: { forward: 1, reversed: 1 } }
@@ -716,6 +768,9 @@ const {
   isPlaying,
   isOriginalPlaying,
   isSynced,
+  invertSync,
+  originalTimeForReverse,
+  reverseTimeForOriginal,
   currentTime,
   duration,
   playbackSpeed,
@@ -740,6 +795,7 @@ const {
 // Volume boost (for reversed video)
 const volumeBoost = useVolumeBoost(reversedVideoEl);
 const volume = ref(100);
+const speechFocus = volumeBoost.speechFocus;
 const { progress: jobProgress, stage: jobStage, message: jobMessage, start: startJob, stop: stopJob } = useJobProgress();
 const jobStageLabel = computed(() => {
   const labels = {
@@ -785,6 +841,7 @@ const processVideo = async () => {
     formData.append('name', videoName.value.trim());
   }
   formData.append('maxChunkDuration', reversalChunkSize.value);
+  formData.append('reversalMode', reversalMode.value);
   const jobId = crypto.randomUUID();
   formData.append('jobId', jobId);
   startJob(jobId);
@@ -795,6 +852,7 @@ const processVideo = async () => {
     });
     
     analysisData.value = response.data;
+    invertSync.value = response.data.reversalMode === 'full';
     markers.value = [];
     snippets.value = [];
     
@@ -817,6 +875,7 @@ const loadExistingAnalysis = async () => {
   try {
     const response = await api.get(`/api/videos/${selectedExistingId.value}`);
     analysisData.value = response.data;
+    invertSync.value = response.data.reversalMode === 'full';
     markers.value = response.data.markers || [];
     snippets.value = (response.data.snippets || []).map(s => ({ ...s, _editing: false, _tempAnnotation: '' }));
     
@@ -846,6 +905,7 @@ const fetchExistingVideos = async () => {
 
 const resetAnalysis = () => {
   analysisData.value = null;
+  invertSync.value = false;
   selectedFile.value = null;
   videoName.value = '';
   selectedExistingId.value = '';
@@ -930,13 +990,11 @@ const initializeWaveform = () => {
     
     waveSurfer.on('click', (relativeX) => {
       const time = relativeX * waveSurfer.getDuration();
-      // Click on reverse waveform mainly targets reverse video
       if (reversedVideoEl.value) {
         reversedVideoEl.value.currentTime = time;
       }
-      // If synced, update original too
-      if (isSynced.value && originalVideoEl.value) {
-        originalVideoEl.value.currentTime = time;
+      if (originalVideoEl.value && (isSynced.value || invertSync.value)) {
+        originalVideoEl.value.currentTime = originalTimeForReverse(time);
       }
       currentTime.value = time;
     });
@@ -968,15 +1026,13 @@ const initializeWaveform = () => {
 
         forwardWaveSurfer.on('click', (relativeX) => {
           const time = relativeX * forwardWaveSurfer.getDuration();
-          // Click on forward waveform should target forward video
           if (originalVideoEl.value) {
             originalVideoEl.value.currentTime = time;
           }
-          // If synced, update reverse too
-          if (isSynced.value && reversedVideoEl.value) {
-            reversedVideoEl.value.currentTime = time;
+          if (reversedVideoEl.value && (isSynced.value || invertSync.value)) {
+            reversedVideoEl.value.currentTime = reverseTimeForOriginal(time);
           }
-          currentTime.value = time;
+          currentTime.value = invertSync.value ? reverseTimeForOriginal(time) : time;
         });
         
       } catch (err) {
@@ -1168,6 +1224,63 @@ const playReverseRegion = () => {
   handlePlayReverse(true);
 };
 
+let compareAbort = false;
+
+const waitUntilTime = (videoEl, end, timeoutMs = 30000) => new Promise((resolve) => {
+  const started = Date.now();
+  const tick = () => {
+    if (compareAbort || !videoEl || videoEl.currentTime >= end || Date.now() - started > timeoutMs) {
+      resolve();
+      return;
+    }
+    requestAnimationFrame(tick);
+  };
+  tick();
+});
+
+const playComparePair = async () => {
+  const forward = forwardRegion.value || reverseRegion.value;
+  const reverse = reverseRegion.value || forwardRegion.value;
+  if (!forward || !reverse || !originalVideoEl.value || !reversedVideoEl.value) return;
+
+  compareAbort = false;
+  isSynced.value = false;
+  clearLoop();
+  originalVideoEl.value.pause();
+  reversedVideoEl.value.pause();
+
+  originalVideoEl.value.muted = false;
+  reversedVideoEl.value.muted = true;
+  originalVideoEl.value.currentTime = forward.start;
+  try {
+    await originalVideoEl.value.play();
+    await waitUntilTime(originalVideoEl.value, forward.end);
+  } catch {
+    return;
+  }
+  originalVideoEl.value.pause();
+  if (compareAbort) return;
+
+  reversedVideoEl.value.muted = false;
+  originalVideoEl.value.muted = true;
+  reversedVideoEl.value.currentTime = reverse.start;
+  try {
+    await reversedVideoEl.value.play();
+    await waitUntilTime(reversedVideoEl.value, reverse.end);
+  } catch {
+    return;
+  }
+  reversedVideoEl.value.pause();
+};
+
+const runTenSecondProtocol = () => {
+  const start = currentTime.value || 0;
+  const end = Math.min(start + 10, duration.value || start + 10);
+  forwardRegion.value = { start, end };
+  reverseRegion.value = { start, end };
+  playComparePair();
+};
+
 const addMarkerAtCurrentTime = async () => {
   if (!analysisId.value) return;
   
@@ -1256,6 +1369,10 @@ const saveSnippet = async () => {
       playbackSpeed: playbackSpeed.value,
       name: snippetName.value,
       annotation: snippetAnnotation.value,
+      forwardText: snippetForwardText.value,
+      reverseText: snippetReverseText.value,
+      category: snippetCategory.value,
+      checkpoints: snippetCheckpoints.value,
       includeVideo: includeVideoInSnippet.value,
       maxChunkDuration: analysisData.value.maxChunkDuration // Pass the sample size used for analysis
     });
@@ -1270,6 +1387,10 @@ const saveSnippet = async () => {
     showSaveSnippetModal.value = false;
     snippetName.value = '';
     snippetAnnotation.value = '';
+    snippetForwardText.value = '';
+    snippetReverseText.value = '';
+    snippetCategory.value = 'unclassified';
+    snippetCheckpoints.value = [];
     includeVideoInSnippet.value = false;
     clearAllRegions();
   } catch (err) {

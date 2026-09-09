@@ -5,21 +5,32 @@
       <div v-if="!isProcessing" class="mb-3">
         <input type="file" accept="audio/*" class="form-control mb-2" @change="handleFileSelect" />
         <div v-if="file" class="mb-3">
-          <label class="form-label" title="Determines the maximum length of reversed audio segments. Smaller values preserve word order better.">
-            Reversal Chunk Size: {{ reversalChunkSize }}s
-          </label>
-          <input
-            type="range"
-            class="form-range"
-            min="0.1"
-            max="5.0"
-            step="0.1"
-            v-model.number="reversalChunkSize"
-          />
-          <div class="d-flex justify-content-between small text-muted">
-            <span>0.1s (More Granular)</span>
-            <span>5.0s (Longer Phrases)</span>
+          <label class="form-label">Reversal mode</label>
+          <div class="form-check">
+            <input class="form-check-input" type="radio" id="audio-mode-chunk" value="chunk" v-model="reversalMode" />
+            <label class="form-check-label" for="audio-mode-chunk">Chunk reverse (aligned timelines)</label>
           </div>
+          <div class="form-check mb-2">
+            <input class="form-check-input" type="radio" id="audio-mode-full" value="full" v-model="reversalMode" />
+            <label class="form-check-label" for="audio-mode-full">Full reverse (classic backmasking)</label>
+          </div>
+          <template v-if="reversalMode === 'chunk'">
+            <label class="form-label" title="Determines the maximum length of reversed audio segments. Smaller values preserve word order better.">
+              Reversal Chunk Size: {{ reversalChunkSize }}s
+            </label>
+            <input
+              type="range"
+              class="form-range"
+              min="0.1"
+              max="5.0"
+              step="0.1"
+              v-model.number="reversalChunkSize"
+            />
+            <div class="d-flex justify-content-between small text-muted">
+              <span>0.1s (More Granular)</span>
+              <span>5.0s (Longer Phrases)</span>
+            </div>
+          </template>
         </div>
         <button class="btn btn-primary" :disabled="!file" @click="analyzeAudio">Analyze Audio</button>
       </div>
@@ -63,12 +74,8 @@
               <button class="btn btn-success me-2" @click="saveSegment" :disabled="!selectedSegment">
                 Save Segment
               </button>
-              <select v-model="playbackSpeed" class="form-select w-auto ms-2" @change="updatePlaybackSpeed">
-                <option value="0.5">0.5x</option>
-                <option value="0.75">0.75x</option>
-                <option value="1" selected>1x</option>
-                <option value="1.5">1.5x</option>
-                <option value="2">2x</option>
+              <select v-model.number="playbackSpeed" class="form-select w-auto ms-2" @change="updatePlaybackSpeed">
+                <option v-for="s in PLAYBACK_SPEEDS" :key="s" :value="s">{{ s }}x</option>
               </select>
             </div>
             <audio ref="mainAudio" :src="result.reversedAudioUrl" controls class="w-100 mt-2"></audio>
@@ -121,6 +128,7 @@ import WaveSurfer from 'wavesurfer.js';
 import RegionsPlugin from 'wavesurfer.js/plugins/regions';
 import p5 from 'p5';
 import { useJobProgress } from '../composables';
+import { PLAYBACK_SPEEDS } from '../constants';
 
 const file = ref(null);
 const isProcessing = ref(false);
@@ -135,6 +143,7 @@ const energyThreshold = ref(0.1);
 const formantShiftThreshold = ref(0.75);
 const playbackSpeed = ref(1);
 const reversalChunkSize = ref(2.0);
+const reversalMode = ref('chunk');
 const { progress: jobProgress, message: jobMessage, start: startJob, stop: stopJob } = useJobProgress();
 const mainAudio = ref(null);
 const mainOriginalAudio = ref(null);
@@ -461,6 +470,7 @@ const analyzeAudio = async () => {
   const formData = new FormData();
   formData.append('audio', file.value);
   formData.append('maxChunkDuration', reversalChunkSize.value);
+  formData.append('reversalMode', reversalMode.value);
   const jobId = crypto.randomUUID();
   formData.append('jobId', jobId);
   startJob(jobId);
@@ -493,8 +503,12 @@ const playSelectedSegment = (which = 'reversed') => {
     waveSurfer.play(selectedSegment.value.start, selectedSegment.value.end);
   } else if (which === 'original' && originalWaveSurfer) {
     originalWaveSurfer.setPlaybackRate(playbackSpeed.value);
-    originalWaveSurfer.setTime(selectedSegment.value.start);
-    originalWaveSurfer.play(selectedSegment.value.start, selectedSegment.value.end);
+    const full = result.value?.reversalMode === 'full';
+    const duration = originalWaveSurfer.getDuration();
+    const start = full ? duration - selectedSegment.value.end : selectedSegment.value.start;
+    const end = full ? duration - selectedSegment.value.start : selectedSegment.value.end;
+    originalWaveSurfer.setTime(start);
+    originalWaveSurfer.play(start, end);
   }
 };
 

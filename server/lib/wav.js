@@ -22,6 +22,42 @@ export function reverseInterleavedSamples(buffer, bytesPerSample, numChannels) {
   return out;
 }
 
+/**
+ * Equal-gain crossfade of two same-length PCM buffers (s16 or s8).
+ * Frame 0 is all `a`, last frame is all `b`.
+ */
+export function scaleFrame(buf, frameIndex, bytesPerSample, numChannels, gain) {
+  const frameSize = bytesPerSample * numChannels;
+  const base = frameIndex * frameSize;
+  for (let c = 0; c < numChannels; c++) {
+    const off = base + c * bytesPerSample;
+    if (bytesPerSample === 2) {
+      buf.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(buf.readInt16LE(off) * gain))), off);
+    } else {
+      buf[off] = Math.max(0, Math.min(255, Math.round(buf[off] * gain)));
+    }
+  }
+}
+
+/**
+ * Fade the first and last `fadeFrames` of a reversed chunk so hard
+ * concatenations do not click. Length is unchanged.
+ */
+export function applyEdgeFades(buffer, bytesPerSample, numChannels, fadeFrames) {
+  const frameSize = bytesPerSample * numChannels;
+  const frames = buffer.length / frameSize;
+  const fade = Math.min(Math.max(0, fadeFrames), Math.floor(frames / 2));
+  if (fade <= 0) return buffer;
+  const out = Buffer.from(buffer);
+  for (let i = 0; i < fade; i++) {
+    const gainIn = (i + 1) / (fade + 1);
+    const gainOut = (fade - i) / (fade + 1);
+    scaleFrame(out, i, bytesPerSample, numChannels, gainIn);
+    scaleFrame(out, frames - fade + i, bytesPerSample, numChannels, gainOut);
+  }
+  return out;
+}
+
 export function buildWavHeader({ numChannels, sampleRate, bitsPerSample, dataSize }) {
   const blockAlign = (numChannels * bitsPerSample) / 8;
   const byteRate = sampleRate * blockAlign;

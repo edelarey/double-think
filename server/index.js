@@ -34,10 +34,37 @@ app.use('/api', markersRouter);
 app.use('/api', videoSnippetsRouter);
 
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
-if (isMain) {
-  app.listen(port, () => {
+
+function listen() {
+  const httpServer = app.listen(port, () => {
     console.log(`Server running at http://localhost:${port}`);
   });
+
+  httpServer.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+      console.error(`Port ${port} is already in use. Stop the other process, or from this repo run: npm run stop-server`);
+      process.exit(1);
+    }
+    console.error(err);
+    process.exit(1);
+  });
+
+  let closing = false;
+  const close = (signal) => {
+    if (closing) return;
+    closing = true;
+    console.log(`API received ${signal}, closing...`);
+    httpServer.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 4000).unref();
+  };
+
+  process.on('SIGINT', () => close('SIGINT'));
+  process.on('SIGTERM', () => close('SIGTERM'));
+  return httpServer;
 }
 
-export { app, port };
+if (isMain) {
+  listen();
+}
+
+export { app, port, listen };

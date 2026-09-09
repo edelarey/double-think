@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
-import { reverseInterleavedSamples, buildWavHeader, parseWavHeader, writePcmWav } from './wav.js';
+import { reverseInterleavedSamples, buildWavHeader, parseWavHeader, writePcmWav, applyEdgeFades } from './wav.js';
 
 test('reverseInterleavedSamples reverses stereo frames, not individual bytes', () => {
   const pcm = Buffer.alloc(8);
@@ -45,6 +45,16 @@ test('WAV header round-trips PCM metadata', async () => {
     await fh.close();
     await fs.rm(dir, { recursive: true, force: true });
   }
+});
+
+test('applyEdgeFades leaves length unchanged and quiets the edges', () => {
+  const pcm = Buffer.alloc(20);
+  for (let i = 0; i < 10; i++) pcm.writeInt16LE(10000, i * 2);
+  const faded = applyEdgeFades(pcm, 2, 1, 2);
+  assert.equal(faded.length, pcm.length);
+  assert.ok(Math.abs(faded.readInt16LE(0)) < 10000);
+  assert.ok(Math.abs(faded.readInt16LE(18)) < 10000);
+  assert.equal(faded.readInt16LE(8), 10000);
 });
 
 test('buildWavHeader sizes the RIFF chunk correctly', () => {

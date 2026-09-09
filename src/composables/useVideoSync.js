@@ -9,6 +9,7 @@ export function useVideoSync(originalVideoRef, reversedVideoRef) {
   const isPlaying = ref(false); // Master (Reversed) playing state
   const isOriginalPlaying = ref(false); // Slave (Original) playing state
   const isSynced = ref(false); // Default to false (separate playback)
+  const invertSync = ref(false); // full-file reverse: original t maps to duration - t
   const currentTime = ref(0);
   const duration = ref(0);
   const playbackSpeed = ref(1);
@@ -19,6 +20,16 @@ export function useVideoSync(originalVideoRef, reversedVideoRef) {
     
     let syncInterval = null;
   let isSeeking = false;
+
+  const originalTimeForReverse = (reverseTime) => {
+    if (!invertSync.value) return reverseTime;
+    return Math.max(0, (duration.value || 0) - reverseTime);
+  };
+
+  const reverseTimeForOriginal = (originalTime) => {
+    if (!invertSync.value) return originalTime;
+    return Math.max(0, (duration.value || 0) - originalTime);
+  };
   
   // Sync time from master (reversed video) to slave (original video)
   const syncTime = () => {
@@ -34,9 +45,9 @@ export function useVideoSync(originalVideoRef, reversedVideoRef) {
       currentTime.value = reversedVideoRef.value.currentTime;
       
       if (originalVideoRef.value && !isSeeking) {
-         // Sync slave
-         if (Math.abs(originalVideoRef.value.currentTime - reversedVideoRef.value.currentTime) > 0.1) {
-            originalVideoRef.value.currentTime = reversedVideoRef.value.currentTime;
+         const target = originalTimeForReverse(reversedVideoRef.value.currentTime);
+         if (Math.abs(originalVideoRef.value.currentTime - target) > 0.1) {
+            originalVideoRef.value.currentTime = target;
          }
          
           // Ensure playback state matches
@@ -219,7 +230,7 @@ export function useVideoSync(originalVideoRef, reversedVideoRef) {
       reversedVideoRef.value.currentTime = clampedTime;
     }
     if (originalVideoRef.value) {
-      originalVideoRef.value.currentTime = clampedTime;
+      originalVideoRef.value.currentTime = originalTimeForReverse(clampedTime);
     }
     
     currentTime.value = clampedTime;
@@ -311,6 +322,9 @@ export function useVideoSync(originalVideoRef, reversedVideoRef) {
   isPlaying,
   isOriginalPlaying,
   isSynced,
+  invertSync,
+  originalTimeForReverse,
+  reverseTimeForOriginal,
   currentTime,
   duration,
   playbackSpeed,

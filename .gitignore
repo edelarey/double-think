@@ -31,3 +31,5 @@ uploads/
 
 # Vite cache
 .vite/
+
+package-lock.json

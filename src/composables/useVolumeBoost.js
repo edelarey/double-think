@@ -8,10 +8,13 @@ import { ref, watch, onUnmounted } from 'vue';
 export function useVolumeBoost(mediaElementRef) {
   const volume = ref(100); // 0-200 percentage
   const isBoosted = ref(false);
+  const speechFocus = ref(false);
   
   let audioContext = null;
   let gainNode = null;
   let sourceNode = null;
+  let highpassNode = null;
+  let lowpassNode = null;
   let isConnected = false;
   
   // Initialize Web Audio context and connect to media element
@@ -31,10 +34,16 @@ export function useVolumeBoost(mediaElementRef) {
       
       // Create nodes
       sourceNode = audioContext.createMediaElementSource(mediaElementRef.value);
+      highpassNode = audioContext.createBiquadFilter();
+      highpassNode.type = 'highpass';
+      lowpassNode = audioContext.createBiquadFilter();
+      lowpassNode.type = 'lowpass';
       gainNode = audioContext.createGain();
+      applySpeechFocus();
       
-      // Connect: source -> gain -> destination
-      sourceNode.connect(gainNode);
+      sourceNode.connect(highpassNode);
+      highpassNode.connect(lowpassNode);
+      lowpassNode.connect(gainNode);
       gainNode.connect(audioContext.destination);
       
       // Set initial gain
@@ -47,6 +56,17 @@ export function useVolumeBoost(mediaElementRef) {
     }
   };
   
+  const applySpeechFocus = () => {
+    if (!highpassNode || !lowpassNode) return;
+    if (speechFocus.value) {
+      highpassNode.frequency.value = 120;
+      lowpassNode.frequency.value = 6000;
+    } else {
+      highpassNode.frequency.value = 20;
+      lowpassNode.frequency.value = 20000;
+    }
+  };
+
   // Update gain value based on current volume
   const updateGain = () => {
     if (gainNode) {
@@ -120,6 +140,8 @@ export function useVolumeBoost(mediaElementRef) {
         // May already be disconnected
       }
     }
+    highpassNode = null;
+    lowpassNode = null;
     sourceNode = null;
     gainNode = null;
     isConnected = false;
@@ -134,8 +156,11 @@ export function useVolumeBoost(mediaElementRef) {
     // Don't auto-initialize, let user request boost when needed
   });
   
-  // Watch volume changes
   watch(volume, updateGain);
+  watch(speechFocus, () => {
+    if (speechFocus.value && !isConnected) initializeAudio();
+    applySpeechFocus();
+  });
   
   // Cleanup on unmount
   onUnmounted(() => {
@@ -149,6 +174,7 @@ export function useVolumeBoost(mediaElementRef) {
   return {
     volume,
     isBoosted,
+    speechFocus,
     setVolume,
     increaseVolume,
     decreaseVolume,
