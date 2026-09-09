@@ -57,7 +57,7 @@
 
 <script setup>
 import { ref, onMounted, onUnmounted } from 'vue';
-import axios from 'axios';
+import { api } from '../api';
 import WaveSurfer from 'wavesurfer.js';
 
 const snippets = ref([]);
@@ -75,7 +75,7 @@ let forwardWaveSurfers = [];
 const fetchSnippets = async () => {
   try {
     loading.value = true;
-    const response = await axios.get('http://localhost:3000/api/snippets');
+    const response = await api.get('/api/snippets');
 
     snippets.value = response.data;
     snippetPlaybackSpeeds.value = snippets.value.map(snippet => snippet.playbackSpeed || 1);
@@ -152,7 +152,7 @@ const deleteSnippet = async (index) => {
   deletingIndexes.value = { ...deletingIndexes.value, [index]: true };
   error.value = null;
   try {
-    await axios.delete('http://localhost:3000/api/snippets', {
+    await api.delete('/api/snippets', {
       data: {
         analysisId: snippet.analysisId,
         file: snippet.file,

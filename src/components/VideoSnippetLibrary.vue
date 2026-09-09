@@ -239,9 +239,7 @@
 
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue';
-import axios from 'axios';
-
-const API_BASE = 'http://localhost:3000';
+import { api } from '../api';
 
 // State
 const snippets = ref([]);
@@ -269,7 +267,7 @@ const fetchSnippets = async () => {
   error.value = null;
   
   try {
-    const response = await axios.get(`${API_BASE}/api/video-snippets`);
+    const response = await api.get(`/api/video-snippets`);
     // Initialize editing states for each snippet
     snippets.value = response.data.map(snippet => ({
       ...snippet,
@@ -353,7 +351,7 @@ const startEditName = (snippet) => {
 // Save snippet name
 const saveSnippetName = async (snippet) => {
   try {
-    await axios.put(`${API_BASE}/api/video-snippets/${snippet.id}`, {
+    await api.put(`/api/video-snippets/${snippet.id}`, {
       analysisId: snippet.analysisId,
       name: snippet._tempName
     });
@@ -385,12 +383,13 @@ const exportStitchedAudio = async (snippet) => {
   exportingSnippets.value[snippet.id].any = true;
   
   try {
-    const response = await axios.post(`${API_BASE}/api/stitch-snippet`, {
+    const response = await api.post(`/api/stitch-snippet`, {
       snippetId: snippet.id,
       analysisId: snippet.analysisId,
-      reversedSpeed: 1, // Default to 1x for library export for now, or use selector if added
+      reversedSpeed: 1,
       forwardSpeed: 1,
-      exportType: 'audio'
+      exportType: 'audio',
+      jobId: crypto.randomUUID(),
     }, { responseType: 'blob' });
     
     downloadBlob(response.data, `${snippet.name || 'snippet'}_audio.wav`);
@@ -408,12 +407,13 @@ const exportStitchedVideo = async (snippet) => {
   exportingSnippets.value[snippet.id].any = true;
   
   try {
-    const response = await axios.post(`${API_BASE}/api/stitch-snippet`, {
+    const response = await api.post(`/api/stitch-snippet`, {
       snippetId: snippet.id,
       analysisId: snippet.analysisId,
       reversedSpeed: 1,
       forwardSpeed: 1,
-      exportType: 'video'
+      exportType: 'video',
+      jobId: crypto.randomUUID(),
     }, { responseType: 'blob' });
     
     downloadBlob(response.data, `${snippet.name || 'snippet'}_video.mp4`);
@@ -426,23 +426,19 @@ const exportStitchedVideo = async (snippet) => {
 };
 
 const exportCompletePackage = async (snippet) => {
-  alert('Button clicked! Snippet ID: ' + snippet.id);
-  console.log('Initiating complete package export for snippet:', snippet.id);
   initExportState(snippet.id);
   exportingSnippets.value[snippet.id].package = true;
   exportingSnippets.value[snippet.id].any = true;
 
   try {
-     console.log('Starting export for snippet:', snippet.id);
-     const response = await axios.post(`${API_BASE}/api/stitch-snippet`, {
+     const response = await api.post(`/api/stitch-snippet`, {
       snippetId: snippet.id,
       analysisId: snippet.analysisId,
       reversedSpeed: 1,
       forwardSpeed: 1,
-      exportType: 'complete_package'
+      exportType: 'complete_package',
+      jobId: crypto.randomUUID(),
     }, { responseType: 'blob' });
-
-    console.log('Export response received');
     const isVideo = snippet.type === 'video';
     const ext = isVideo ? 'mp4' : 'wav';
     downloadBlob(response.data, `${snippet.name || 'snippet'}_package.${ext}`);
@@ -471,7 +467,7 @@ const deleteSnippet = async () => {
   deletingId.value = snippetToDelete.value.id;
   
   try {
-    await axios.delete(`${API_BASE}/api/video-snippets/${snippetToDelete.value.id}`, {
+    await api.delete(`/api/video-snippets/${snippetToDelete.value.id}`, {
       data: { analysisId: snippetToDelete.value.analysisId }
     });
     

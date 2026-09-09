@@ -4,13 +4,39 @@
       <h3 class="card-title">File-Based Analysis</h3>
       <div v-if="!isProcessing" class="mb-3">
         <input type="file" accept="audio/*" class="form-control mb-2" @change="handleFileSelect" />
+        <div v-if="file" class="mb-3">
+          <label class="form-label" title="Determines the maximum length of reversed audio segments. Smaller values preserve word order better.">
+            Reversal Chunk Size: {{ reversalChunkSize }}s
+          </label>
+          <input
+            type="range"
+            class="form-range"
+            min="0.1"
+            max="5.0"
+            step="0.1"
+            v-model.number="reversalChunkSize"
+          />
+          <div class="d-flex justify-content-between small text-muted">
+            <span>0.1s (More Granular)</span>
+            <span>5.0s (Longer Phrases)</span>
+          </div>
+        </div>
         <button class="btn btn-primary" :disabled="!file" @click="analyzeAudio">Analyze Audio</button>
       </div>
       <div v-else class="text-center">
         <div class="spinner-border" role="status">
           <span class="visually-hidden">Processing...</span>
         </div>
-        <p>Processing...</p>
+        <p class="mt-2">{{ jobMessage || 'Processing...' }}</p>
+        <div class="progress mx-auto mt-3" style="max-width: 420px; height: 18px;">
+          <div
+            class="progress-bar progress-bar-striped progress-bar-animated"
+            role="progressbar"
+            :style="{ width: jobProgress + '%' }"
+          >
+            {{ jobProgress }}%
+          </div>
+        </div>
       </div>
       <div v-if="error" class="alert alert-danger">{{ error }}</div>
       <div v-if="result" class="mt-3">
@@ -30,14 +56,12 @@
             <div class="mt-2 d-flex align-items-center">
               <button class="btn btn-secondary me-2" @click="playSelectedSegment('reversed')" :disabled="!selectedSegment">
                 Play Selected
-                <span v-if="!selectedSegment && (console.log('[Play Selected disabled] selectedSegment:', selectedSegment), false)"></span>
               </button>
               <button class="btn btn-outline-danger me-2" @click="clearSelectedRegion" :disabled="!selectedSegment">
                 Clear Selected
               </button>
               <button class="btn btn-success me-2" @click="saveSegment" :disabled="!selectedSegment">
                 Save Segment
-                <span v-if="!selectedSegment && (console.log('[Save Segment disabled] selectedSegment:', selectedSegment), false)"></span>
               </button>
               <select v-model="playbackSpeed" class="form-select w-auto ms-2" @change="updatePlaybackSpeed">
                 <option value="0.5">0.5x</option>
@@ -92,10 +116,11 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
-import axios from 'axios';
+import { api } from '../api';
 import WaveSurfer from 'wavesurfer.js';
 import RegionsPlugin from 'wavesurfer.js/plugins/regions';
 import p5 from 'p5';
+import { useJobProgress } from '../composables';
 
 const file = ref(null);
 const isProcessing = ref(false);
@@ -109,6 +134,8 @@ const segmentAnnotation = ref('');
 const energyThreshold = ref(0.1);
 const formantShiftThreshold = ref(0.75);
 const playbackSpeed = ref(1);
+const reversalChunkSize = ref(2.0);
+const { progress: jobProgress, message: jobMessage, start: startJob, stop: stopJob } = useJobProgress();
 const mainAudio = ref(null);
 const mainOriginalAudio = ref(null);
 const snippetAudios = ref([]);
@@ -409,8 +436,21 @@ const initializeWaveformAndSpectrogram = () => {
 };
 
 
+const redetectSegments = async () => {
+  if (!result.value?.analysisId) return;
+  try {
+    const response = await api.post('/api/redetect', {
+      analysisId: result.value.analysisId,
+      energyThreshold: energyThreshold.value,
+      formantShiftThreshold: formantShiftThreshold.value,
+    });
+    result.value.detectedSegments = response.data.detectedSegments;
+  } catch (err) {
+    error.value = 'Failed to re-detect segments: ' + err.message;
+  }
+};
+
 const analyzeAudio = async () => {
-  console.log('analyzeAudio called');
   if (!file.value) return;
   isProcessing.value = true;
   error.value = null;
@@ -420,9 +460,13 @@ const analyzeAudio = async () => {
 
   const formData = new FormData();
   formData.append('audio', file.value);
+  formData.append('maxChunkDuration', reversalChunkSize.value);
+  const jobId = crypto.randomUUID();
+  formData.append('jobId', jobId);
+  startJob(jobId);
 
   try {
-    const response = await axios.post('http://localhost:3000/api/analyze', formData, {
+    const response = await api.post('/api/analyze', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
     result.value = {
@@ -436,6 +480,7 @@ const analyzeAudio = async () => {
   } catch (err) {
     error.value = 'Failed to process audio: ' + err.message;
   } finally {
+    stopJob();
     isProcessing.value = false;
   }
 };
@@ -447,13 +492,9 @@ const playSelectedSegment = (which = 'reversed') => {
     waveSurfer.setTime(selectedSegment.value.start);
     waveSurfer.play(selectedSegment.value.start, selectedSegment.value.end);
   } else if (which === 'original' && originalWaveSurfer) {
-    // Map reversed segment to original
-    const duration = originalWaveSurfer.getDuration();
-    const start = duration - selectedSegment.value.end;
-    const end = duration - selectedSegment.value.start;
     originalWaveSurfer.setPlaybackRate(playbackSpeed.value);
-    originalWaveSurfer.setTime(start);
-    originalWaveSurfer.play(start, end);
+    originalWaveSurfer.setTime(selectedSegment.value.start);
+    originalWaveSurfer.play(selectedSegment.value.start, selectedSegment.value.end);
   }
 };
 
@@ -476,7 +517,7 @@ function clearSelectedRegion() {
 const saveSegment = async () => {
   if (!selectedSegment.value) return;
   try {
-    const response = await axios.post('http://localhost:3000/api/extract-segment', {
+    const response = await api.post('/api/extract-segment', {
       audioUrl: result.value.reversedAudioUrl,
       start: selectedSegment.value.start,
       end: selectedSegment.value.end,
@@ -504,7 +545,7 @@ const saveSegment = async () => {
 const saveSnippetAnnotation = async (index) => {
   const snippet = result.value.snippets[index];
   try {
-    await axios.post('http://localhost:3000/api/save-annotation', {
+    await api.post('/api/save-annotation', {
       analysisId: result.value.analysisId,
       segmentIndex: index,
       annotation: snippet._pendingAnnotation,

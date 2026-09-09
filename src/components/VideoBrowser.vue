@@ -31,7 +31,7 @@
             <div class="card-body">
               <div class="d-flex justify-content-between align-items-start mb-3">
                 <div>
-                  <h5 class="card-title mb-1">{{ video.analysisId }}</h5>
+                  <h5 class="card-title mb-1">{{ video.name || video.analysisId }}</h5>
                   <p class="text-muted small mb-0">
                     Created: {{ formatDate(video.createdAt) }}
                   </p>
@@ -130,9 +130,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue';
-import axios from 'axios';
-
-const API_BASE = 'http://localhost:3000';
+import { api } from '../api';
 
 // State
 const videos = ref([]);
@@ -147,7 +145,7 @@ const fetchVideos = async () => {
   error.value = null;
   
   try {
-    const response = await axios.get(`${API_BASE}/api/videos`);
+    const response = await api.get('/api/videos');
     videos.value = response.data;
   } catch (err) {
     error.value = 'Failed to load videos: ' + (err.response?.data?.error || err.message);
@@ -180,7 +178,7 @@ const deleteVideo = async () => {
   deletingId.value = videoToDelete.value.analysisId;
   
   try {
-    await axios.delete(`${API_BASE}/api/videos/${videoToDelete.value.analysisId}`);
+    await api.delete(`/api/videos/${videoToDelete.value.analysisId}`);
     videos.value = videos.value.filter(v => v.analysisId !== videoToDelete.value.analysisId);
     videoToDelete.value = null;
   } catch (err) {

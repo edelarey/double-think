@@ -63,8 +63,20 @@
         <div class="spinner-border text-primary" role="status">
           <span class="visually-hidden">Processing...</span>
         </div>
-        <p class="mt-2">Processing video... This may take a moment.</p>
-        <p class="text-muted small">Extracting audio, reversing, and muxing...</p>
+        <p class="mt-2">{{ jobMessage || 'Processing video... This may take a moment.' }}</p>
+        <div class="progress mx-auto mt-3" style="max-width: 420px; height: 18px;">
+          <div
+            class="progress-bar progress-bar-striped progress-bar-animated"
+            role="progressbar"
+            :style="{ width: jobProgress + '%' }"
+            :aria-valuenow="jobProgress"
+            aria-valuemin="0"
+            aria-valuemax="100"
+          >
+            {{ jobProgress }}%
+          </div>
+        </div>
+        <p class="text-muted small mt-2">{{ jobStageLabel }}</p>
       </div>
       
       <!-- Error Display -->
@@ -563,14 +575,17 @@
         <div class="alert alert-info mb-3">
           <div class="d-flex justify-content-between mb-1">
              <strong class="text-danger">Reverse Range:</strong>
-             <span>{{ formatTime(reverseRegion?.start || 0) }} - {{ formatTime(reverseRegion?.end || 0) }}</span>
+             <span>{{ formatTime(reverseRegion?.start ?? forwardRegion?.start) }} - {{ formatTime(reverseRegion?.end ?? forwardRegion?.end) }}</span>
           </div>
           <div class="d-flex justify-content-between">
              <strong class="text-success">Forward Range:</strong>
-             <span>{{ formatTime(forwardRegion?.start || (reverseRegion?.start || 0)) }} - {{ formatTime(forwardRegion?.end || (reverseRegion?.end || 0)) }}</span>
+             <span>{{ formatTime(forwardRegion?.start ?? reverseRegion?.start) }} - {{ formatTime(forwardRegion?.end ?? reverseRegion?.end) }}</span>
           </div>
-          <div v-if="!forwardRegion" class="mt-2 small fst-italic">
+          <div v-if="reverseRegion && !forwardRegion" class="mt-2 small fst-italic">
             * Using reverse range for forward clip since no independent forward selection was made.
+          </div>
+          <div v-else-if="forwardRegion && !reverseRegion" class="mt-2 small fst-italic">
+            * Using forward range for reverse clip since no independent reverse selection was made.
           </div>
         </div>
         
@@ -635,12 +650,11 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { useRoute } from 'vue-router';
-import axios from 'axios';
 import WaveSurfer from 'wavesurfer.js';
 import RegionsPlugin from 'wavesurfer.js/plugins/regions';
-import { useVideoSync, useMarkers, useVolumeBoost } from '../composables';
+import { useVideoSync, useMarkers, useVolumeBoost, useJobProgress } from '../composables';
+import { api } from '../api';
 
-const API_BASE = 'http://localhost:3000';
 const route = useRoute();
 
 // Refs for video elements
@@ -726,6 +740,20 @@ const {
 // Volume boost (for reversed video)
 const volumeBoost = useVolumeBoost(reversedVideoEl);
 const volume = ref(100);
+const { progress: jobProgress, stage: jobStage, message: jobMessage, start: startJob, stop: stopJob } = useJobProgress();
+const jobStageLabel = computed(() => {
+  const labels = {
+    copy: 'Storing original',
+    extract: 'Extracting audio',
+    reverse: 'Reversing audio',
+    mux: 'Muxing video',
+    convert: 'Converting',
+    features: 'Analyzing',
+    export: 'Exporting',
+    done: 'Done',
+  };
+  return labels[jobStage.value] || jobStage.value || 'Working...';
+});
 
 // Computed
 const sortedMarkers = computed(() => {
@@ -757,9 +785,12 @@ const processVideo = async () => {
     formData.append('name', videoName.value.trim());
   }
   formData.append('maxChunkDuration', reversalChunkSize.value);
+  const jobId = crypto.randomUUID();
+  formData.append('jobId', jobId);
+  startJob(jobId);
   
   try {
-    const response = await axios.post(`${API_BASE}/api/process-video`, formData, {
+    const response = await api.post('/api/process-video', formData, {
       headers: { 'Content-Type': 'multipart/form-data' }
     });
     
@@ -772,6 +803,7 @@ const processVideo = async () => {
   } catch (err) {
     error.value = 'Failed to process video: ' + (err.response?.data?.error || err.message);
   } finally {
+    stopJob();
     isProcessing.value = false;
   }
 };
@@ -783,7 +815,7 @@ const loadExistingAnalysis = async () => {
   error.value = null;
   
   try {
-    const response = await axios.get(`${API_BASE}/api/videos/${selectedExistingId.value}`);
+    const response = await api.get(`/api/videos/${selectedExistingId.value}`);
     analysisData.value = response.data;
     markers.value = response.data.markers || [];
     snippets.value = (response.data.snippets || []).map(s => ({ ...s, _editing: false, _tempAnnotation: '' }));
@@ -805,7 +837,7 @@ const loadExistingAnalysis = async () => {
 
 const fetchExistingVideos = async () => {
   try {
-    const response = await axios.get(`${API_BASE}/api/videos`);
+    const response = await api.get('/api/videos');
     existingVideos.value = response.data;
   } catch (err) {
     console.error('Failed to fetch existing videos:', err);
@@ -840,16 +872,8 @@ const onVideoLoaded = () => {
 };
 
 const initializeWaveform = () => {
-  // REVERSED AUDIO WAVEFORM
-  // Use absolute URL to ensure WaveSurfer can fetch correctly avoiding proxy issues
-  const audioUrl = analysisData.value?.fullReversedAudioUrl ||
-                   (analysisData.value?.reversedAudioUrl ? `${API_BASE}${analysisData.value.reversedAudioUrl}` : null);
-
-  // FORWARD AUDIO WAVEFORM
-  // We prefer the extracted audio (WAV) if available, otherwise fallback to video url or original audio url
-  const forwardAudioUrl = analysisData.value?.fullExtractedAudioUrl ||
-                          (analysisData.value?.extractedAudioUrl ? `${API_BASE}${analysisData.value.extractedAudioUrl}` : null) ||
-                          (analysisData.value?.originalVideoUrl ? `${API_BASE}${analysisData.value.originalVideoUrl}` : null);
+  const audioUrl = analysisData.value?.reversedAudioUrl || null;
+  const forwardAudioUrl = analysisData.value?.extractedAudioUrl || analysisData.value?.originalVideoUrl || null;
 
   if (!audioUrl) {
     console.warn('Cannot initialize waveform: Missing URL', { url: audioUrl });
@@ -1048,8 +1072,8 @@ const clearReverseRegion = () => {
    if (activeLoopType.value === 'reverse') clearLoop();
    
    if (regionsPlugin) {
-    Object.values(regionsPlugin.regions || {}).forEach(r => {
-      if (!r.id?.startsWith('marker_')) {
+    regionsPlugin.getRegions().forEach(r => {
+      if (!String(r.id).startsWith('marker_')) {
         r.remove();
       }
     });
@@ -1211,19 +1235,22 @@ const handleJumpToTime = () => {
 };
 
 const saveSnippet = async () => {
-  if (!reverseRegion.value || !analysisId.value) return;
+  const reverse = reverseRegion.value;
+  const forward = forwardRegion.value;
+  if ((!reverse && !forward) || !analysisId.value) return;
   
   isSavingSnippet.value = true;
   
-  // Use forward region if available, otherwise default to reverse region (legacy behavior)
-  const fStart = forwardRegion.value ? forwardRegion.value.start : reverseRegion.value.start;
-  const fEnd = forwardRegion.value ? forwardRegion.value.end : reverseRegion.value.end;
+  const rStart = reverse?.start ?? forward.start;
+  const rEnd = reverse?.end ?? forward.end;
+  const fStart = forward?.start ?? reverse.start;
+  const fEnd = forward?.end ?? reverse.end;
 
   try {
-    const response = await axios.post(`${API_BASE}/api/extract-video-snippet`, {
+    const response = await api.post('/api/extract-video-snippet', {
       analysisId: analysisId.value,
-      start: reverseRegion.value.start,
-      end: reverseRegion.value.end,
+      start: rStart,
+      end: rEnd,
       forwardStart: fStart,
       forwardEnd: fEnd,
       playbackSpeed: playbackSpeed.value,
@@ -1280,12 +1307,13 @@ const exportStitchedAudio = async (snippet) => {
   try {
     const speeds = snippetSpeeds.value[snippet.id] || { forward: 1, reversed: 1 };
     
-    const response = await axios.post(`${API_BASE}/api/stitch-snippet`, {
+    const response = await api.post('/api/stitch-snippet', {
       snippetId: snippet.id,
       analysisId: analysisId.value,
       reversedSpeed: speeds.reversed,
       forwardSpeed: speeds.forward,
-      exportType: 'audio' // Always export as audio-only
+      exportType: 'audio',
+      jobId: crypto.randomUUID(),
     }, {
       responseType: 'blob'
     });
@@ -1318,12 +1346,13 @@ const exportStitchedVideo = async (snippet) => {
   try {
     const speeds = snippetSpeeds.value[snippet.id] || { forward: 1, reversed: 1 };
     
-    const response = await axios.post(`${API_BASE}/api/stitch-snippet`, {
+    const response = await api.post('/api/stitch-snippet', {
       snippetId: snippet.id,
       analysisId: analysisId.value,
       reversedSpeed: speeds.reversed,
       forwardSpeed: speeds.forward,
-      exportType: 'video' // Export as video with audio overlay
+      exportType: 'video',
+      jobId: crypto.randomUUID(),
     }, {
       responseType: 'blob'
     });
@@ -1355,12 +1384,13 @@ const exportCompletePackage = async (snippet) => {
   try {
      const speeds = snippetSpeeds.value[snippet.id] || { forward: 1, reversed: 1 };
 
-     const response = await axios.post(`${API_BASE}/api/stitch-snippet`, {
+     const response = await api.post('/api/stitch-snippet', {
       snippetId: snippet.id,
       analysisId: analysisId.value,
       reversedSpeed: speeds.reversed,
       forwardSpeed: speeds.forward,
-      exportType: 'complete_package'
+      exportType: 'complete_package',
+      jobId: crypto.randomUUID(),
     }, {
       responseType: 'blob'
     });
@@ -1388,7 +1418,7 @@ const exportCompletePackage = async (snippet) => {
 
 const saveSnippetAnnotation = async (snippet) => {
   try {
-    await axios.put(`${API_BASE}/api/video-snippets/${snippet.id}`, {
+    await api.put(`/api/video-snippets/${snippet.id}`, {
       analysisId: analysisId.value,
       annotation: snippet._tempAnnotation
     });
@@ -1402,7 +1432,7 @@ const saveSnippetAnnotation = async (snippet) => {
 
 const deleteSnippet = async (snippetId) => {
   try {
-    await axios.delete(`${API_BASE}/api/video-snippets/${snippetId}`, {
+    await api.delete(`/api/video-snippets/${snippetId}`, {
       data: { analysisId: analysisId.value }
     });
     

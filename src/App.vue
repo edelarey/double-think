@@ -52,28 +52,21 @@
 </template>
 
 <script setup>
-import { ref, watch, onMounted } from 'vue';
-import { useRouter } from 'vue-router';
+import { computed } from 'vue';
+import { useRoute } from 'vue-router';
 
-const router = useRouter();
-const activeTab = ref('about');
+const route = useRoute();
 
-// Set active tab based on current route
-const updateActiveTab = (path) => {
-  if (path === '/about') activeTab.value = 'about';
-  else if (path === '/video' || path.startsWith('/video?')) activeTab.value = 'video';
-  else if (path === '/videos') activeTab.value = 'videos';
-  else if (path === '/video-snippets') activeTab.value = 'video-snippets';
-  else if (path === '/file') activeTab.value = 'file';
-  else if (path === '/realtime') activeTab.value = 'realtime';
-  else if (path === '/snippets') activeTab.value = 'snippets';
-  else if (path === '/outputs') activeTab.value = 'outputs';
-};
-
-watch(() => router.currentRoute.value.path, updateActiveTab);
-
-onMounted(() => {
-  updateActiveTab(router.currentRoute.value.path);
+const activeTab = computed(() => {
+  const path = route.path;
+  if (path.startsWith('/video-snippets')) return 'video-snippets';
+  if (path.startsWith('/videos')) return 'videos';
+  if (path.startsWith('/video')) return 'video';
+  if (path.startsWith('/realtime')) return 'realtime';
+  if (path.startsWith('/snippets')) return 'snippets';
+  if (path.startsWith('/outputs')) return 'outputs';
+  if (path.startsWith('/file')) return 'file';
+  return 'about';
 });
 </script>
 

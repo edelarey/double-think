@@ -4,9 +4,7 @@
  * Provides CRUD operations and state management for markers.
  */
 import { ref } from 'vue';
-import axios from 'axios';
-
-const API_BASE = 'http://localhost:3000';
+import { api } from '../api';
 
 export function useMarkers(analysisIdRef) {
   const markers = ref([]);
@@ -21,7 +19,7 @@ export function useMarkers(analysisIdRef) {
     error.value = null;
     
     try {
-      const response = await axios.get(`${API_BASE}/api/videos/${analysisIdRef.value}`);
+      const response = await api.get(`/api/videos/${analysisIdRef.value}`);
       markers.value = response.data.markers || [];
     } catch (err) {
       error.value = 'Failed to load markers: ' + err.message;
@@ -42,7 +40,7 @@ export function useMarkers(analysisIdRef) {
     error.value = null;
     
     try {
-      const response = await axios.post(`${API_BASE}/api/markers`, {
+      const response = await api.post('/api/markers', {
         analysisId: analysisIdRef.value,
         timestamp,
         label,
@@ -70,7 +68,7 @@ export function useMarkers(analysisIdRef) {
     error.value = null;
     
     try {
-      const response = await axios.put(`${API_BASE}/api/markers/${markerId}`, {
+      const response = await api.put(`/api/markers/${markerId}`, {
         analysisId: analysisIdRef.value,
         ...updates
       });
@@ -100,7 +98,7 @@ export function useMarkers(analysisIdRef) {
     error.value = null;
     
     try {
-      await axios.delete(`${API_BASE}/api/markers/${markerId}`, {
+      await api.delete(`/api/markers/${markerId}`, {
         data: { analysisId: analysisIdRef.value }
       });
       

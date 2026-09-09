@@ -15,6 +15,7 @@ The application features advanced audio processing, video synchronization, and a
 
 ### 🔊 Audio Analysis
 *   **Input Support**: Process MP3, WAV, and other standard audio formats.
+*   **Chunk Reversal**: Same reversal chunk size as video (0.1s - 5.0s), so forward and reversed timelines stay aligned.
 *   **Speed Control**: Variable playback speed (0.25x - 2.0x) for both forward and reverse modes.
 *   **Real-time Analysis**: Tools for frequency analysis and spectrum visualization.
 
@@ -23,14 +24,14 @@ The application features advanced audio processing, video synchronization, and a
 *   **Metadata Tracking**: Automatically saves playback speed, reversal chunk size, and timestamps.
 *   **Annotation**: Add notes and labels to your discoveries.
 *   **Multi-Format Export**:
-    *   **📦 Expert Package**: A comprehensive 4-part analyis sequence: (1) Forward Clip (at selected speed), (2) Reverse Clip at 1x speed, (3) Reverse Clip at 0.75x speed, (4) Reverse Clip at 0.5x speed.
+    *   **📦 Expert Package**: A comprehensive 4-part analysis sequence: (1) Forward Clip (at selected speed), (2) Reverse Clip at 1x speed, (3) Reverse Clip at 0.75x speed, (4) Reverse Clip at 0.5x speed.
     *   **🎵 Audio Only**: Stitched Forward + Reversed audio file.
     *   **🎬 Video Only**: Stitched Forward + Reversed video file.
 
 ### ⚙️ Backend Power
 *   **Large File Support**: Upload limits increased to **1GB** (configurable) to accommodate high-quality video files.
 *   **Dual Independent Waveforms**: Separate waveform visualization and control for both Forward and Reversed audio tracks.
-*   **FFmpeg Processing**: robust server-side processing for format conversion, stream extraction, and audio manipulation.
+*   **FFmpeg Processing**: Server-side conversion, stream extraction, and audio manipulation, with live progress for long jobs.
 *   **Persistent Storage**: Analysis results and metadata are saved as JSON for future retrieval.
 
 ## 🚀 Prerequisites
@@ -38,7 +39,7 @@ The application features advanced audio processing, video synchronization, and a
 Before setting up, ensure the following are installed:
 
 - **Node.js** (v18+ recommended)
-- **FFmpeg**: Must be installed on the system (or provided via `ffmpeg-static` as a fallback).
+- **FFmpeg**: Bundled via `ffmpeg-static`. A system FFmpeg install is optional.
 
 ## 🛠️ Installation
 
@@ -97,11 +98,13 @@ Before setting up, ensure the following are installed:
 double-think/
 ├── public/              # Static assets
 ├── server/              # Express backend
-│   ├── index.js         # Main server entry & API routes
-│   └── processAudio.js  # Custom audio reversal logic
+│   ├── index.js         # App setup and listen
+│   ├── processAudio.js  # Streaming chunk-reversal
+│   ├── lib/             # Paths, FFmpeg wrapper, WAV I/O, jobs
+│   └── routes/          # Audio, video, markers, snippets, SSE
 ├── src/                 # Vue.js frontend
 │   ├── components/      # UI Components (VideoAnalyzer, SnippetLibrary, etc.)
-│   ├── composables/     # Shared logic (useVideoSync, etc.)
+│   ├── composables/     # Shared logic (useVideoSync, useJobProgress, etc.)
 │   └── App.vue          # Main layout
 ├── uploads/             # Temporary upload storage
 └── outputs/             # Processed files and JSON metadata
@@ -109,10 +112,11 @@ double-think/
 
 ## 🔧 Configuration
 
-*   **Port**: Frontend defaults to 5173, Backend to 3000.
-*   **Upload Limit**: Configured in `server/index.js` (Default: 1GB).
-*   **Support**: File questions or issues via the project repository.
+*   **Port**: Frontend defaults to 5173, backend to 3000 (override with `PORT`).
+*   **Upload Limit**: Configured in `server/lib/upload.js` (default: 1GB).
+*   **API**: The Vite dev server proxies `/api`, `/outputs`, and `/uploads` to the backend, so the client uses same-origin relative URLs.
+*   **Tests**: `npm test` (Node's built-in test runner).
 
 ## 📝 License
 
-Double Think v1.1.0 © 2026. All rights reserved.
+Double Think v1.2.0 © 2026. MIT License. See `LICENSE`.

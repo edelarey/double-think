@@ -61,7 +61,7 @@
 
 <script setup>
 import { ref, onMounted, onUnmounted, nextTick } from 'vue';
-import axios from 'axios';
+import { api } from '../api';
 import WaveSurfer from 'wavesurfer.js';
 
 const outputs = ref([]);
@@ -78,7 +78,7 @@ const fetchOutputs = async () => {
   try {
     loading.value = true;
     error.value = null;
-    const response = await axios.get('http://localhost:3000/api/outputs/reversed');
+    const response = await api.get('/api/outputs/reversed');
     // For each output, fetch its associated JSON metadata
     const outputList = response.data;
     await Promise.all(
@@ -90,7 +90,7 @@ const fetchOutputs = async () => {
           const analysisId = match[1];
           const jsonUrl = `/outputs/reversed/analysis_${analysisId}.json`;
           try {
-            const metaResp = await axios.get(jsonUrl);
+            const metaResp = await api.get(jsonUrl);
             // Try to get the original file name and a playable URL
             let originalFileName = '';
             let originalAudioUrl = '';
@@ -185,7 +185,7 @@ const deleteOutput = async (index) => {
   deletingIndexes.value = { ...deletingIndexes.value, [index]: true };
   error.value = null;
   try {
-    await axios.delete('http://localhost:3000/api/outputs/reversed', {
+    await api.delete('/api/outputs/reversed', {
       data: {
         file: outputToDelete.file,
       },

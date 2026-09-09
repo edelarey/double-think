@@ -1,8 +1,9 @@
 import { createApp } from 'vue';
 import App from './App.vue';
+import 'bootstrap/dist/css/bootstrap.min.css';
+import './style.css';
 import { Chart, registerables } from 'chart.js';
 import { Chart as VueChart } from 'vue-chartjs';
-import * as p5 from 'p5';
 import { createRouter, createWebHistory } from 'vue-router';
 import VideoAnalyzer from './components/VideoAnalyzer.vue';
 import VideoBrowser from './components/VideoBrowser.vue';
@@ -34,6 +35,5 @@ const router = createRouter({
 
 const app = createApp(App);
 app.component('VChart', VueChart);
-app.config.globalProperties.$p5 = p5;
 app.use(router);
 app.mount('#app');
