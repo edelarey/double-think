@@ -4,7 +4,9 @@ import path from 'path';
 import { processAudio } from '../processAudio.js';
 import { extractWav, muxVideoAudio, probeDuration } from '../lib/ffmpeg.js';
 import { emitJob } from '../lib/jobs.js';
-import { limitConcurrent } from '../lib/concurrency.js';
+import { limitConcurrent, reserveSlot } from '../lib/concurrency.js';
+import { assertMediaUpload } from '../lib/upload.js';
+import { publicMessage } from '../lib/errors.js';
 import { upload } from '../lib/upload.js';
 import {
   videosDir,
@@ -12,11 +14,13 @@ import {
   snippetsDir,
   videoAnalysisPath,
   unlinkQuiet,
+  toStoredPath,
+  resolveStoredPath,
 } from '../lib/paths.js';
 
 export const videosRouter = Router();
 
-videosRouter.post('/process-video', upload.single('video'), limitConcurrent(1, async (req, res) => {
+videosRouter.post('/process-video', reserveSlot, upload.single('video'), limitConcurrent(1, async (req, res) => {
   const created = [];
   const jobId = req.body?.jobId;
   try {
@@ -24,6 +28,8 @@ videosRouter.post('/process-video', upload.single('video'), limitConcurrent(1, a
       return res.status(400).json({ error: 'No video file uploaded' });
     }
     const inputPath = req.file.path;
+    created.push(inputPath);
+    await assertMediaUpload(req.file, { requireVideo: true });
     const ext = path.extname(req.file.originalname).toLowerCase() || '.mp4';
     const timestamp = Date.now();
     const videoName = req.body.name || null;
@@ -92,10 +98,10 @@ videosRouter.post('/process-video', upload.single('video'), limitConcurrent(1, a
       name: videoName,
       reversalMode,
       maxChunkDuration,
-      originalVideoPath,
-      reversedVideoPath,
-      extractedAudioPath,
-      reversedAudioPath,
+      originalVideoPath: toStoredPath(originalVideoPath),
+      reversedVideoPath: toStoredPath(reversedVideoPath),
+      extractedAudioPath: toStoredPath(extractedAudioPath),
+      reversedAudioPath: toStoredPath(reversedAudioPath),
       originalVideoUrl: `/outputs/videos/${originalVideoFileName}`,
       reversedVideoUrl: `/outputs/videos/${reversedVideoFileName}`,
       extractedAudioUrl: `/outputs/audio/${extractedAudioFileName}`,
@@ -127,8 +133,9 @@ videosRouter.post('/process-video', upload.single('video'), limitConcurrent(1, a
   } catch (error) {
     console.error('Video processing error:', error);
     await Promise.all(created.map(unlinkQuiet));
-    if (jobId) emitJob(jobId, { status: 'error', error: error.message, message: error.message });
-    res.status(error.status || 500).json({ error: 'Video processing failed: ' + error.message });
+    const msg = publicMessage(error.message);
+    if (jobId) emitJob(jobId, { status: 'error', error: msg, message: msg });
+    res.status(error.status || 500).json({ error: 'Video processing failed: ' + msg });
   }
 }));
 
@@ -158,7 +165,7 @@ videosRouter.get('/videos', async (_req, res) => {
     res.json(videos);
   } catch (error) {
     console.error('Error listing videos:', error);
-    res.status(500).json({ error: 'Failed to list videos: ' + error.message });
+    res.status(500).json({ error: 'Failed to list videos: ' + publicMessage(error.message) });
   }
 });
 
@@ -170,10 +177,15 @@ videosRouter.get('/videos/:analysisId', async (req, res) => {
     } catch {
       return res.status(404).json({ error: 'Video analysis not found' });
     }
-    res.json(JSON.parse(await fs.readFile(analysisPath)));
+    const data = JSON.parse(await fs.readFile(analysisPath));
+    // Don't expose server filesystem paths; the client uses the *Url fields.
+    for (const key of ['originalVideoPath', 'reversedVideoPath', 'extractedAudioPath', 'reversedAudioPath']) {
+      delete data[key];
+    }
+    res.json(data);
   } catch (error) {
     console.error('Error getting video:', error);
-    res.status(error.status || 500).json({ error: 'Failed to get video: ' + error.message });
+    res.status(error.status || 500).json({ error: 'Failed to get video: ' + publicMessage(error.message) });
   }
 });
 
@@ -193,8 +205,7 @@ videosRouter.delete('/videos/:analysisId', async (req, res) => {
       analysisData.reversedVideoPath,
       analysisData.extractedAudioPath,
       analysisData.reversedAudioPath,
-      analysisPath,
-    ];
+    ].map(resolveStoredPath).concat([analysisPath]);
     if (analysisData.snippets) {
       for (const snippet of analysisData.snippets) {
         if (snippet.file) filesToDelete.push(path.join(snippetsDir, snippet.file));
@@ -205,6 +216,6 @@ videosRouter.delete('/videos/:analysisId', async (req, res) => {
     res.json({ success: true, message: `Deleted video ${analysisId}` });
   } catch (error) {
     console.error('Error deleting video:', error);
-    res.status(error.status || 500).json({ error: 'Failed to delete video: ' + error.message });
+    res.status(error.status || 500).json({ error: 'Failed to delete video: ' + publicMessage(error.message) });
   }
 });

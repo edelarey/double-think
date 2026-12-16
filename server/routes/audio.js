@@ -5,7 +5,9 @@ import { processAudio } from '../processAudio.js';
 import { extractAudioFeatures, detectMergedSegments } from '../lib/features.js';
 import { extractWav, cutClip } from '../lib/ffmpeg.js';
 import { emitJob } from '../lib/jobs.js';
-import { limitConcurrent } from '../lib/concurrency.js';
+import { limitConcurrent, reserveSlot } from '../lib/concurrency.js';
+import { assertMediaUpload } from '../lib/upload.js';
+import { publicMessage } from '../lib/errors.js';
 import { upload } from '../lib/upload.js';
 import {
   reversedDir,
@@ -14,6 +16,8 @@ import {
   audioAnalysisPath,
   joinSafe,
   unlinkQuiet,
+  toStoredPath,
+  resolveStoredPath,
 } from '../lib/paths.js';
 
 export const audioRouter = Router();
@@ -22,7 +26,7 @@ function jobFrom(req) {
   return req.body?.jobId || req.query?.jobId;
 }
 
-audioRouter.post('/analyze', upload.single('audio'), limitConcurrent(1, async (req, res) => {
+audioRouter.post('/analyze', reserveSlot, upload.single('audio'), limitConcurrent(1, async (req, res) => {
   const created = [];
   const jobId = jobFrom(req);
   try {
@@ -30,6 +34,8 @@ audioRouter.post('/analyze', upload.single('audio'), limitConcurrent(1, async (r
       return res.status(400).json({ error: 'No audio file uploaded' });
     }
     const inputPath = req.file.path;
+    created.push(inputPath);
+    await assertMediaUpload(req.file);
     const timestamp = Date.now();
     const analysisId = timestamp;
     const maxChunkDuration = parseFloat(req.body.maxChunkDuration) || 2.0;
@@ -76,7 +82,7 @@ audioRouter.post('/analyze', upload.single('audio'), limitConcurrent(1, async (r
       spectrogram: features.spectrogramData,
       detectedSegments: [],
       snippets: [],
-      originalAudioPath: extractedPath,
+      originalAudioPath: toStoredPath(extractedPath),
       reversedAudioUrl: `/outputs/reversed/${reversedFileName}`,
       originalAudioUrl: `/outputs/reversed/${extractedFileName}`,
       duration: features.duration,
@@ -114,8 +120,9 @@ audioRouter.post('/analyze', upload.single('audio'), limitConcurrent(1, async (r
   } catch (error) {
     console.error('Error:', error);
     await Promise.all(created.map(unlinkQuiet));
-    if (jobId) emitJob(jobId, { status: 'error', error: error.message, message: error.message });
-    res.status(error.status || 500).json({ error: 'Processing failed: ' + error.message });
+    const msg = publicMessage(error.message);
+    if (jobId) emitJob(jobId, { status: 'error', error: msg, message: msg });
+    res.status(error.status || 500).json({ error: 'Processing failed: ' + msg });
   }
 }));
 
@@ -144,7 +151,7 @@ audioRouter.post('/redetect', async (req, res) => {
     });
   } catch (error) {
     console.error('Error:', error);
-    res.status(error.status || 500).json({ error: 'Failed to re-detect segments: ' + error.message });
+    res.status(error.status || 500).json({ error: 'Failed to re-detect segments: ' + publicMessage(error.message) });
   }
 });
 
@@ -154,7 +161,7 @@ audioRouter.post('/extract-segment', upload.none(), async (req, res) => {
     const audioPath = joinSafe(reversedDir, path.basename(audioUrl), 'audioUrl');
     const analysisPath = audioAnalysisPath(analysisId);
     const analysisData = JSON.parse(await fs.readFile(analysisPath));
-    const originalAudioPath = analysisData.originalAudioPath;
+    const originalAudioPath = resolveStoredPath(analysisData.originalAudioPath);
 
     try {
       await fs.access(audioPath);
@@ -316,7 +323,7 @@ audioRouter.get('/outputs/reversed', async (_req, res) => {
     res.json(audioFiles);
   } catch (error) {
     console.error('Error listing reversed outputs:', error);
-    res.status(500).json({ error: 'Failed to list reversed outputs', details: error.message });
+    res.status(500).json({ error: 'Failed to list reversed outputs', details: publicMessage(error.message) });
   }
 });
 
@@ -331,14 +338,25 @@ audioRouter.delete('/outputs/reversed', async (req, res) => {
     let originalFileDeleted = false;
     let originalFileName = '';
     try {
-      const match = file.match(/^reversed_(\d+)\./);
+      const match = file.match(/^(?:reversed|extracted)_(\d+)\./);
       if (match) {
-        const analysisData = JSON.parse(await fs.readFile(audioAnalysisPath(match[1])));
+        const analysisPath = audioAnalysisPath(match[1]);
+        const analysisData = JSON.parse(await fs.readFile(analysisPath));
         if (analysisData.originalAudioPath) {
-          originalFileName = path.basename(analysisData.originalAudioPath);
-          await unlinkQuiet(analysisData.originalAudioPath);
-          originalFileDeleted = true;
+          const originalPath = resolveStoredPath(analysisData.originalAudioPath);
+          originalFileName = path.basename(originalPath);
+          if (originalPath !== filePath) {
+            await unlinkQuiet(originalPath);
+            originalFileDeleted = true;
+          }
         }
+        // Drop the companion file of the pair and the analysis JSON, so a
+        // deleted output doesn't leave orphaned files behind.
+        const companion = file.startsWith('reversed_')
+          ? path.join(reversedDir, 'extracted_' + match[1] + '.wav')
+          : path.join(reversedDir, 'reversed_' + match[1] + '.wav');
+        if (companion !== filePath) await unlinkQuiet(companion);
+        await unlinkQuiet(analysisPath);
       }
     } catch {
       // ignore companion-file cleanup
@@ -358,7 +376,7 @@ audioRouter.delete('/outputs/reversed', async (req, res) => {
     });
   } catch (error) {
     console.error('Error deleting reversed output:', error);
-    res.status(error.status || 500).json({ error: 'Failed to delete reversed output', details: error.message });
+    res.status(error.status || 500).json({ error: 'Failed to delete reversed output', details: publicMessage(error.message) });
   }
 });
 
@@ -370,11 +388,10 @@ audioRouter.get('/check-audio/:filename', async (req, res) => {
       res.json({
         exists: true,
         size: stats.size,
-        path: filePath,
         created: stats.birthtime,
       });
     } catch (err) {
-      res.json({ exists: false, error: err.message });
+      res.json({ exists: false, error: err.code === 'ENOENT' ? 'File not found' : publicMessage(err.message) });
     }
   } catch (error) {
     console.error('Error checking audio:', error);

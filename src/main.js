@@ -25,7 +25,7 @@ const routes = [
   { path: '/file', component: AudioAnalyzer },
   { path: '/realtime', component: RealTimeAnalyzer },
   { path: '/snippets', component: SnippetLibrary },
-  { path: '/outputs', component: OutputBrowser },
+  { path: '/audio-outputs', component: OutputBrowser },
 ];
 
 const router = createRouter({

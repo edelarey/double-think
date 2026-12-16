@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { promises as fs } from 'fs';
 import { videoAnalysisPath } from '../lib/paths.js';
+import { publicMessage } from '../lib/errors.js';
 
 export const markersRouter = Router();
 
@@ -36,7 +37,7 @@ markersRouter.post('/markers', async (req, res) => {
     res.json(marker);
   } catch (error) {
     console.error('Error adding marker:', error);
-    res.status(error.status || 500).json({ error: 'Failed to add marker: ' + error.message });
+    res.status(error.status || 500).json({ error: 'Failed to add marker: ' + publicMessage(error.message) });
   }
 });
 
@@ -59,7 +60,7 @@ markersRouter.put('/markers/:markerId', async (req, res) => {
     res.json(analysisData.markers[markerIndex]);
   } catch (error) {
     console.error('Error updating marker:', error);
-    res.status(error.status || 500).json({ error: 'Failed to update marker: ' + error.message });
+    res.status(error.status || 500).json({ error: 'Failed to update marker: ' + publicMessage(error.message) });
   }
 });
 
@@ -80,6 +81,6 @@ markersRouter.delete('/markers/:markerId', async (req, res) => {
     res.json({ success: true });
   } catch (error) {
     console.error('Error deleting marker:', error);
-    res.status(error.status || 500).json({ error: 'Failed to delete marker: ' + error.message });
+    res.status(error.status || 500).json({ error: 'Failed to delete marker: ' + publicMessage(error.message) });
   }
 });

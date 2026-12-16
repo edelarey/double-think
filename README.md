@@ -47,7 +47,7 @@ Reverse Speech is an unproven claim. People often hear primed phrases in reverse
 
 ## Prerequisites
 
-- **Node.js** 18 or newer
+- **Node.js** 22 or newer (required by Vite 8)
 - FFmpeg is bundled with `ffmpeg-static`. A system FFmpeg install is optional.
 
 ## Installation
@@ -61,6 +61,8 @@ npm install
 `package.json` already allows install scripts for `ffmpeg-static` (the bundled FFmpeg binary) and `esbuild` (used by Vite). Newer npm versions block those by default unless they are listed under `allowScripts`.
 
 `uploads/` and `outputs/` (with `snippets/`, `reversed/`, `videos/`, `audio/`) are created automatically when the server starts.
+
+`package-lock.json` is committed, so `npm ci` gives the same dependency versions every time.
 
 ## Usage
 
