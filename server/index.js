@@ -2,7 +2,9 @@ import express from 'express';
 import cors from 'cors';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { ensureDirs, distDir, outputDir, uploadsDir } from './lib/paths.js';
+import fs from 'fs';
+import { ensureDirs, distDir, outputDir, uploadsDir, rootDir, toStoredPath } from './lib/paths.js';
+import { jsonErrorHandler } from './lib/errors.js';
 import { audioRouter } from './routes/audio.js';
 import { videosRouter } from './routes/videos.js';
 import { markersRouter } from './routes/markers.js';
@@ -22,8 +24,38 @@ app.use(cors({
 app.use(express.static(distDir));
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
-app.use('/outputs', express.static(outputDir));
-app.use('/uploads', express.static(uploadsDir));
+// Analysis JSON is served statically; rewrite stored paths so older files that
+// still hold absolute paths don't expose the server's filesystem layout.
+const PATH_KEYS = ['originalAudioPath', 'originalVideoPath', 'reversedVideoPath', 'extractedAudioPath', 'reversedAudioPath'];
+app.use('/outputs', (req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  let rel;
+  try {
+    rel = decodeURIComponent(req.path);
+  } catch {
+    return next();
+  }
+  if (!rel.toLowerCase().endsWith('.json')) return next();
+  const filePath = path.resolve(outputDir, '.' + rel);
+  if (!filePath.startsWith(outputDir + path.sep)) return next();
+  fs.promises.readFile(filePath, 'utf8').then((text) => {
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return next();
+    }
+    if (data && typeof data === 'object') {
+      for (const key of PATH_KEYS) {
+        if (typeof data[key] === 'string') data[key] = toStoredPath(path.isAbsolute(data[key]) ? data[key] : path.resolve(rootDir, data[key]));
+      }
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.json(data);
+  }).catch(() => next());
+});
+app.use('/outputs', express.static(outputDir, { setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff') }));
+app.use('/uploads', express.static(uploadsDir, { setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff') }));
 
 await ensureDirs();
 
@@ -32,6 +64,21 @@ app.use('/api', audioRouter);
 app.use('/api', videosRouter);
 app.use('/api', markersRouter);
 app.use('/api', videoSnippetsRouter);
+
+// SPA fallback: client routes like /video or /audio-outputs return index.html
+// in the production build. Never for the API or stored media, and not for
+// missing files with an extension (those stay 404).
+const indexHtml = path.join(distDir, 'index.html');
+app.get('*', (req, res, next) => {
+  if (req.method !== 'GET') return next();
+  if (/^\/(api|outputs|uploads)(\/|$)/.test(req.path)) return next();
+  if (path.extname(req.path)) return next();
+  if (!req.accepts('html')) return next();
+  if (!fs.existsSync(indexHtml)) return next();
+  res.sendFile(indexHtml);
+});
+
+app.use(jsonErrorHandler);
 
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
 

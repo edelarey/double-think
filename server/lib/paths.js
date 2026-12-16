@@ -3,7 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const rootDir = path.join(__dirname, '../..');
+export const rootDir = path.join(__dirname, '../..');
 
 export const outputDir = path.join(rootDir, 'outputs');
 export const snippetsDir = path.join(outputDir, 'snippets');
@@ -57,4 +57,26 @@ export async function ensureDirs() {
     fs.mkdir(audioExtractDir, { recursive: true }),
     fs.mkdir(uploadsDir, { recursive: true }),
   ]);
+}
+
+/**
+ * Convert an absolute path inside the project to a project-relative path
+ * (forward slashes) so analysis JSON and API responses don't expose the
+ * server's absolute filesystem layout. Paths outside the project are reduced
+ * to their basename.
+ */
+export function toStoredPath(absPath) {
+  if (!absPath) return absPath;
+  const rel = path.relative(rootDir, absPath);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return path.basename(absPath);
+  return rel.split(path.sep).join('/');
+}
+
+/**
+ * Resolve a path stored in analysis JSON. Accepts the older absolute form and
+ * the project-relative form written by toStoredPath.
+ */
+export function resolveStoredPath(stored) {
+  if (!stored) return stored;
+  return path.isAbsolute(stored) ? stored : path.resolve(rootDir, stored);
 }

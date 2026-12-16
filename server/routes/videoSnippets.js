@@ -10,13 +10,15 @@ import {
   muxVideoAudio,
 } from '../lib/ffmpeg.js';
 import { emitJob } from '../lib/jobs.js';
-import { limitConcurrent } from '../lib/concurrency.js';
+import { limitConcurrent, reserveSlot } from '../lib/concurrency.js';
+import { publicMessage } from '../lib/errors.js';
 import {
   videosDir,
   snippetsDir,
   videoAnalysisPath,
   joinSafe,
   unlinkQuiet,
+  resolveStoredPath,
 } from '../lib/paths.js';
 
 export const videoSnippetsRouter = Router();
@@ -56,14 +58,14 @@ videoSnippetsRouter.post('/extract-video-snippet', async (req, res) => {
       const forwardVideoSnippetPath = path.join(snippetsDir, forwardVideoSnippetFileName);
 
       await cutClip(
-        analysisData.reversedVideoPath,
+        resolveStoredPath(analysisData.reversedVideoPath),
         reversedVideoSnippetPath,
         startTimeResult,
         duration,
         ['-c:v', 'libx264', '-c:a', 'aac', '-preset', 'fast']
       );
       await cutClip(
-        analysisData.originalVideoPath,
+        resolveStoredPath(analysisData.originalVideoPath),
         forwardVideoSnippetPath,
         fStart,
         fDuration,
@@ -100,14 +102,14 @@ videoSnippetsRouter.post('/extract-video-snippet', async (req, res) => {
       const forwardSnippetPath = path.join(snippetsDir, forwardSnippetFileName);
 
       await cutClip(
-        analysisData.reversedAudioPath,
+        resolveStoredPath(analysisData.reversedAudioPath),
         snippetPath,
         startTimeResult,
         duration,
         ['-c:a', 'pcm_s16le']
       );
       await cutClip(
-        analysisData.extractedAudioPath,
+        resolveStoredPath(analysisData.extractedAudioPath),
         forwardSnippetPath,
         fStart,
         fDuration,
@@ -145,7 +147,7 @@ videoSnippetsRouter.post('/extract-video-snippet', async (req, res) => {
     res.json(snippet);
   } catch (error) {
     console.error('Error extracting video snippet:', error);
-    res.status(error.status || 500).json({ error: 'Failed to extract snippet: ' + error.message });
+    res.status(error.status || 500).json({ error: 'Failed to extract snippet: ' + publicMessage(error.message) });
   }
 });
 
@@ -177,7 +179,7 @@ videoSnippetsRouter.put('/video-snippets/:snippetId', async (req, res) => {
     res.json(analysisData.snippets[snippetIndex]);
   } catch (error) {
     console.error('Error updating snippet:', error);
-    res.status(error.status || 500).json({ error: 'Failed to update snippet: ' + error.message });
+    res.status(error.status || 500).json({ error: 'Failed to update snippet: ' + publicMessage(error.message) });
   }
 });
 
@@ -207,7 +209,7 @@ videoSnippetsRouter.delete('/video-snippets/:snippetId', async (req, res) => {
     res.json({ success: true });
   } catch (error) {
     console.error('Error deleting snippet:', error);
-    res.status(error.status || 500).json({ error: 'Failed to delete snippet: ' + error.message });
+    res.status(error.status || 500).json({ error: 'Failed to delete snippet: ' + publicMessage(error.message) });
   }
 });
 
@@ -244,11 +246,11 @@ videoSnippetsRouter.get('/video-snippets', async (_req, res) => {
     res.json(allSnippets);
   } catch (error) {
     console.error('Error listing video snippets:', error);
-    res.status(500).json({ error: 'Failed to list video snippets: ' + error.message });
+    res.status(500).json({ error: 'Failed to list video snippets: ' + publicMessage(error.message) });
   }
 });
 
-videoSnippetsRouter.post('/stitch-snippet', limitConcurrent(1, async (req, res) => {
+videoSnippetsRouter.post('/stitch-snippet', reserveSlot, limitConcurrent(1, async (req, res) => {
   const temps = [];
   const jobId = req.body?.jobId;
   try {
@@ -407,7 +409,8 @@ videoSnippetsRouter.post('/stitch-snippet', limitConcurrent(1, async (req, res) 
   } catch (error) {
     console.error('Error stitching snippet:', error);
     await Promise.all(temps.map(unlinkQuiet));
-    if (jobId) emitJob(jobId, { status: 'error', error: error.message, message: error.message });
-    res.status(error.status || 500).json({ error: 'Failed to stitch snippet: ' + error.message });
+    const msg = publicMessage(error.message);
+    if (jobId) emitJob(jobId, { status: 'error', error: msg, message: msg });
+    res.status(error.status || 500).json({ error: 'Failed to stitch snippet: ' + msg });
   }
 }));

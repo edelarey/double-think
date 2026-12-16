@@ -130,6 +130,31 @@ export async function probeDuration(inputPath) {
   return parseDurationFromStderr(stderr);
 }
 
+/**
+ * Inspect a file with ffmpeg -i and report which stream types it has.
+ * Never throws for unreadable input; returns hasAudio/hasVideo false instead.
+ */
+export async function probeMedia(inputPath) {
+  const bin = getFfmpegPath();
+  const stderr = await new Promise((resolve) => {
+    const child = spawn(bin, ['-hide_banner', '-i', inputPath], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let out = '';
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk) => {
+      out += chunk;
+    });
+    child.on('error', () => resolve(''));
+    child.on('close', () => resolve(out));
+  });
+  const readable = /Input #0,/.test(stderr);
+  return {
+    readable,
+    hasAudio: readable && /Stream #.*: Audio:/.test(stderr),
+    hasVideo: readable && /Stream #.*: Video:/.test(stderr) && !/\(attached pic\)/.test(stderr),
+    duration: parseDurationFromStderr(stderr),
+  };
+}
+
 export function extractWav(input, output, onProgress) {
   return runFfmpeg(
     ['-i', input, '-vn', '-acodec', 'pcm_s16le', '-ar', '44100', '-ac', '1', output],

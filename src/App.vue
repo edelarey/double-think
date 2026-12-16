@@ -40,7 +40,7 @@
         </button>
       </li>
       <li class="nav-item">
-        <button class="nav-link" :class="{ active: activeTab === 'outputs' }" @click="activeTab = 'outputs'; $router.push('/outputs')">
+        <button class="nav-link" :class="{ active: activeTab === 'outputs' }" @click="activeTab = 'outputs'; $router.push('/audio-outputs')">
           📂 Audio Outputs
         </button>
       </li>
@@ -64,7 +64,7 @@ const activeTab = computed(() => {
   if (path.startsWith('/video')) return 'video';
   if (path.startsWith('/realtime')) return 'realtime';
   if (path.startsWith('/snippets')) return 'snippets';
-  if (path.startsWith('/outputs')) return 'outputs';
+  if (path.startsWith('/audio-outputs')) return 'outputs';
   if (path.startsWith('/file')) return 'file';
   return 'about';
 });

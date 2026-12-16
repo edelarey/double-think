@@ -114,8 +114,12 @@
         <p><a :href="result.analysisFile" download class="btn btn-outline-secondary">Download Analysis (JSON)</a></p>
         <h5>MFCC Features</h5>
         <VChart type="line" :data="mfccChartData" :options="chartOptions" class="chart" />
-        <h5>Pitch and Formants</h5>
-        <VChart type="line" :data="pitchFormantChartData" :options="chartOptions" class="chart" />
+        <!-- Pitch is not computed by the server (pitchSummary is always empty), so
+             this chart only appears if pitch data is ever provided. -->
+        <template v-if="result.pitchSummary && result.pitchSummary.length">
+          <h5>Pitch and Formants</h5>
+          <VChart type="line" :data="pitchFormantChartData" :options="chartOptions" class="chart" />
+        </template>
       </div>
     </div>
   </div>
@@ -140,7 +144,7 @@ const spectrogram = ref(null);
 const selectedSegment = ref(null);
 const segmentAnnotation = ref('');
 const energyThreshold = ref(0.1);
-const formantShiftThreshold = ref(0.75);
+const formantShiftThreshold = ref(0.05); // within the slider range (0 to 0.2)
 const playbackSpeed = ref(1);
 const reversalChunkSize = ref(2.0);
 const reversalMode = ref('chunk');

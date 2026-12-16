@@ -29,7 +29,7 @@ export async function processAudio(inputPath, outputPath, maxChunkDuration = 2.0
     const fadeFrames = mode === 'full'
       ? 0
       : Math.min(
-        Math.floor(Math.max(0, Number(options.fadeSec) ?? 0.008) * sampleRate),
+        Math.floor(Math.max(0, Number(options.fadeSec ?? 0.008)) * sampleRate),
         Math.max(0, Math.floor(chunkFrames / 4))
       );
     const outDataSize = totalFrames * blockAlign;
